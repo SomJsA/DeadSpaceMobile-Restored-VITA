@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Link a compiled AOT batch into a bounded Vita probe VPK."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import zipfile
+
+from package_vpk import package
+
+
+ROOT = Path(__file__).resolve().parent
+FLAGS = ("-mthumb", "-march=armv7-a+simd", "-mfloat-abi=hard", "-mfpu=neon")
+
+
+def tool(sdk: Path, name: str) -> str:
+    for candidate in (sdk / "bin" / name, sdk / "bin" / f"{name}.exe"):
+        if candidate.is_file():
+            return str(candidate.resolve())
+    found = shutil.which(name)
+    if found:
+        return str(Path(found).resolve())
+    raise FileNotFoundError(f"missing VitaSDK tool: {name}")
+
+
+def run(command: list[str]) -> None:
+    result = subprocess.run(command, text=True, encoding="utf-8", errors="replace",
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            timeout=120, check=False)
+    if result.returncode:
+        detail = " ".join((result.stdout or "").split())[-1600:]
+        raise RuntimeError(f"command failed {result.returncode}: {' '.join(command)}\n{detail}")
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def build(sdk: Path, objects_dir: Path, output: Path) -> dict[str, object]:
+    sdk = sdk.resolve()
+    objects_dir = objects_dir.resolve()
+    output = output.resolve()
+    manifest_path = objects_dir.parent / "aot-objects.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"missing object manifest: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    object_paths = []
+    for item in manifest.get("objects", []):
+        path = Path(item["object"])
+        if path.parent != objects_dir or not path.is_file() or digest(path) != item["object_sha256"]:
+            raise ValueError(f"object manifest mismatch: {path}")
+        object_paths.append(path)
+    if not object_paths:
+        raise ValueError("object manifest is empty")
+    if output.exists() and any(output.iterdir()):
+        raise FileExistsError(f"output directory is not empty: {output}")
+    output.mkdir(parents=True, exist_ok=True)
+    probe_object = output / "vita_aot_probe.o"
+    compiler = tool(sdk, "arm-vita-eabi-gcc")
+    include = ["-I", str(ROOT / "guest_aot"), "-I", str(sdk / "arm-vita-eabi" / "include")]
+    run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", *FLAGS,
+         "-DDSMR_VITA_SDK=1", *include, "-c", str(ROOT / "vita_aot_probe.c"),
+         "-o", str(probe_object)])
+    elf = output / "dsmr-aot-probe.elf"
+    run([compiler, *FLAGS, "-Wl,-q", "-o", str(elf), str(probe_object),
+         *(str(path) for path in object_paths), "-lSceProcessmgr_stub", "-lm"])
+    elf_create = tool(sdk, "vita-elf-create")
+    fself = tool(sdk, "vita-make-fself")
+    mksfo = tool(sdk, "vita-mksfoex")
+    velf = output / "dsmr-aot-probe.velf"
+    self_file = output / "dsmr-aot-probe.self"
+    run([elf_create, str(elf), str(velf)])
+    run([fself, "-s", "-c", str(velf), str(self_file)])
+    param = output / "sce_sys" / "param.sfo"
+    param.parent.mkdir()
+    run([mksfo, "-s", "TITLE_ID=DSMRAOT1", "Dead Space Mobile Restored AOT Probe", str(param)])
+    vpk = output / "dsmr-aot-probe.vpk"
+    package(self_file, param, vpk)
+    with zipfile.ZipFile(vpk) as archive:
+        entries = sorted(archive.namelist())
+    if entries != ["eboot.bin", "sce_sys/param.sfo"]:
+        raise RuntimeError(f"unexpected VPK entries: {entries}")
+    report = {
+        "schema": 1,
+        "target": "arm-vita-eabi / ARMv7 hard-float",
+        "aot_objects": len(object_paths),
+        "guest_sha256": manifest.get("guest_sha256"),
+        "coverage_sha256": manifest.get("coverage_sha256"),
+        "game_data_read": False,
+        "entries": entries,
+        "vpk": str(vpk),
+        "sha256": digest(vpk),
+    }
+    (output / "build-report.json").write_text(json.dumps(report, indent=2) + "\n",
+                                               encoding="utf-8")
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sdk", type=Path,
+                        default=Path(os.environ["VITASDK"]) if os.environ.get("VITASDK") else None,
+                        required=not bool(os.environ.get("VITASDK")))
+    parser.add_argument("--objects", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        print(json.dumps(build(args.sdk, args.objects, args.output),
+                         ensure_ascii=False, indent=2))
+    except (FileExistsError, FileNotFoundError, OSError, RuntimeError, ValueError,
+            zipfile.BadZipFile) as exc:
+        parser.error(str(exc))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
