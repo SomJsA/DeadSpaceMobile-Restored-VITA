@@ -39,9 +39,10 @@ Vita 目标仓库尚无游戏运行时和提交。已确认可复用的技术边
 4. 生成 AOT 单元和用户 IPA 目前不在本机 Vita 仓库中，因此还没有真实
    游戏入口、资源读取或画面证据。
 
-第一轮工作只建立无数据探针。探针通过合成 ARMv7/Thumb 指令验证翻译器
-和 Vita ABI，随后链接最小 Vita SELF 并打包 VPK。它的通过结果不能当作
-游戏可玩性。
+第一轮工作建立了无数据探针和真实 IPA AOT 停点。探针通过合成 ARMv7/Thumb
+指令验证翻译器和 Vita ABI，随后链接最小 Vita SELF 并打包 VPK。真实 IPA
+实验已能在 Vita3K 中加载扁平 Mach-O 并执行入口，当前停在缺少 dyld、Objective-C
+和 UIKit 宿主服务的导入路径。探针通过结果不能当作游戏可玩性。
 
 ## 阶段目标和验收
 
@@ -84,8 +85,8 @@ Vita 目标仓库尚无游戏运行时和提交。已确认可复用的技术边
 
 ## 下一步
 
-1. 将来源的 AOT ABI、翻译器和最小验证 fixture 纳入 Vita 仓库的公开工具目录。
-2. 用 VitaSDK 编译无数据 AOT/SELF/VPK 探针并在 Vita3K 有界运行。
-3. 接入外部 1.3.34 IPA 的准备脚本，生成第一份私有 AOT 输入后再实现
-   Vita 端的 Mach-O 映像映射和入口停点报告。
+1. 在 C 宿主中实现 Mach-O 映像段映射、静态重定位和 dyld bind 导入桩登记。
+2. 将来源 `dyld.rs` 的 HLE thunk 表按 Vita C ABI 分阶段移植，先处理
+   Objective-C 类、`_UIApplicationMain` 和文件/内存服务。
+3. 接入 VitaGL/OpenGL ES、音频和存档路径，再验证第一帧和第一章。
 

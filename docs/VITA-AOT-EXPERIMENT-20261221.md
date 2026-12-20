@@ -64,6 +64,12 @@ Vita3K 在外部状态目录中安装并启动该 VPK。将扁平化的来宾映
 `_UIApplicationMain`，以及当前的 `0x008c1a04` 对应 Boost 常量。这个旁路
 只用于定位依赖，不能当作宿主实现或游戏运行结果。
 
+随后对 Mach-O 的 `LC_DYLD_INFO` bind 流做了只读解析。该 IPA 有 12,967 个
+外部 pointer bind，主要依赖 `___CFConstantStringClassReference`、Objective-C
+类与 metaclass、C++ RTTI vtable、`___cxa_pure_virtual`、内存/stdio 函数和
+`_UIApplicationMain`。这些符号仍没有 Vita 宿主地址，扁平化映像只用于诊断，
+不会被当成正式游戏资源装入 VPK。
+
 更早的 20,000 指令批次在真实来宾映像上停在 `0x008c4008`。该地址是 ARM
 分支入口，加入 `--seed 0x8c4008` 后覆盖清单达到零 pending target。当前停点
 表示来宾执行已经离开 AOT 翻译范围或返回到未建立的宿主入口，尚未接入 dyld、
