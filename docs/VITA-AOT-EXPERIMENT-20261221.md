@@ -85,3 +85,24 @@ Objective-C、UIKit、CoreGraphics、OpenGLES、音频和文件服务，因此�
 3. 接入 `ux0:data/DeadSpaceMobileRestored` 的资源读取、存档目录和最小
    OpenGL ES/VitaGL 呈现后，再评估第一帧和第一章验收。
 
+## dyld/Objective-C 宿主推进记录
+
+后续有界运行加入了只读解析的 dyld bind 符号表，并把绑定桩登记为外部 C 表。
+`vita/generate_bindings.py` 从 Mach-O stub section 生成 `vita_bindings.h` 兼容的
+查找表，运行时按来宾 PC 统计 Objective-C、GL、音频、文件和其它导入。
+
+探针现在提供了最小的 `UIApplicationMain`、AppDelegate 类返回、`alloc/init`、
+KVC nil 规则、`sharedApplication`、设备/屏幕/通知中心、窗口控制、锁对象、
+内存与字符串服务，并把动态分配器构造回调接到 Vita 侧来宾堆。Vita3K 运行
+已从早期 `0x003859c0` EASTL 哈希循环推进到后续游戏代码。代表性运行如下。
+
+| VPK | 分派 | 统计 | 停点 |
+| --- | ---: | --- | --- |
+| `dsmr-aot-vpk-20261221-run40` | 5,175 | `objc=58`, `gl=0`, `audio=0`, `file=0` | `0x00387620` 缺失 AOT 根 |
+| `dsmr-aot-vpk-20261221-run47` | 7,734 | `objc=77`, `gl=0`, `audio=0`, `file=0` | `0x0000b718` |
+| `dsmr-aot-vpk-20261221-run54` | 56,686 | `objc=472`, `gl=0`, `audio=0`, `file=0` | `0xe5940024` at `0x0037ac98` |
+| `dsmr-aot-vpk-20261221-run60` | 58,968 | `objc=497`, `gl=0`, `audio=0`, `file=0` | `0xe8bd0d00` at `0x003846f8` |
+
+这些运行仍然是 AOT/宿主边界实验。它们证明真实来宾指令和导入路径继续执行，
+没有证明游戏已经渲染画面、读取游戏资源、接受输入、播放音频或进入第一章。
+

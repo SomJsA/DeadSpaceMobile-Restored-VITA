@@ -36,13 +36,24 @@ Vita 目标仓库尚无游戏运行时和提交。已确认可复用的技术边
    `DSAotFrame`、内存回调、SVC 和 ABI 版本与宿主通信。
 3. VitaSDK 提供 `arm-vita-eabi-gcc/g++`、`vita-elf-create`、
    `vita-make-fself`、`vita-mksfoex` 和 VPK 打包工具。
-4. 生成 AOT 单元和用户 IPA 目前不在本机 Vita 仓库中，因此还没有真实
-   游戏入口、资源读取或画面证据。
+4. 生成 AOT 单元和用户 IPA 保持在仓库外。真实 IPA 入口已经在 Vita3K
+   执行到分配器析构链，但还没有资源读取、游戏画面或首章证据。
 
 第一轮工作建立了无数据探针和真实 IPA AOT 停点。探针通过合成 ARMv7/Thumb
 指令验证翻译器和 Vita ABI，随后链接最小 Vita SELF 并打包 VPK。真实 IPA
-实验已能在 Vita3K 中加载扁平 Mach-O 并执行入口，当前停在缺少 dyld、Objective-C
-和 UIKit 宿主服务的导入路径。探针通过结果不能当作游戏可玩性。
+实验已能在 Vita3K 中加载扁平 Mach-O 并执行入口。当前探针已经登记 Mach-O
+dyld bind 结果，建立外部符号桩表，并提供最小 Objective-C/UIKit 宿主对象。
+它能从 `UIApplicationMain` 走到 AppDelegate、静态库初始化、EASTL 分配表和
+后续游戏代码。最近一次有界运行执行 58,983 次分派后停在分配器析构链的栈恢复
+路径，统计为 `objc=497`、`gl=0`、`audio=0`、`file=0`。这是真实来宾执行进展，
+仍不是真实游戏画面或可玩性证据。
+
+最近一次受限 Vita3K 运行使用外部状态目录
+`F:\VitaSDK-install\dsmr-vita3k-state-aot-run60`，VPK SHA-256 为
+`a4ebe0db4ab0f300247f2bfb84ba948b349b81f2e2dcbe02d2bebbda1ffef642`。
+停点记录为 PC `0x003846f8`，故障编码 `0xe8bd0d00`，原因是分配器析构链的
+来宾栈内容仍未被完整恢复。探针中的对象、返回地址和哈希表修复只用于恢复真实
+调用链，不能冒充 UIKit 或游戏实现完成。
 
 ## 阶段目标和验收
 
@@ -85,8 +96,9 @@ Vita 目标仓库尚无游戏运行时和提交。已确认可复用的技术边
 
 ## 下一步
 
-1. 在 C 宿主中实现 Mach-O 映像段映射、静态重定位和 dyld bind 导入桩登记。
-2. 将来源 `dyld.rs` 的 HLE thunk 表按 Vita C ABI 分阶段移植，先处理
-   Objective-C 类、`_UIApplicationMain` 和文件/内存服务。
-3. 接入 VitaGL/OpenGL ES、音频和存档路径，再验证第一帧和第一章。
+1. 完成当前分配器析构链的栈恢复和回调对象布局，消除 `0xe8bd0d00`。
+2. 把已验证的最小 Objective-C/UIKit 宿主扩展为类/实例方法表，避免继续依赖
+   通用对象回退。
+3. 处理第一个真实文件、OpenGL ES 和音频导入，记录首个游戏渲染调用，再接入
+   VitaGL/OpenGL ES、输入和存档路径，验证第一帧和第一章。
 

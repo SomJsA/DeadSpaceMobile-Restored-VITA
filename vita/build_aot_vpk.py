@@ -41,18 +41,22 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(sdk: Path, objects_dir: Path, output: Path) -> dict[str, object]:
+def build(sdk: Path, objects_dir: Path, output: Path,
+          bindings: Path | None = None,
+          diagnostic_skip_hash: bool = False) -> dict[str, object]:
     sdk = sdk.resolve()
     objects_dir = objects_dir.resolve()
     output = output.resolve()
-    manifest_path = objects_dir.parent / "aot-objects.json"
+    manifest_path = objects_dir / "aot-objects.json"
+    if not manifest_path.is_file():
+        manifest_path = objects_dir.parent / "aot-objects.json"
     if not manifest_path.is_file():
         raise FileNotFoundError(f"missing object manifest: {manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     object_paths = []
     for item in manifest.get("objects", []):
         path = Path(item["object"])
-        if path.parent != objects_dir or not path.is_file() or digest(path) != item["object_sha256"]:
+        if path.parent not in (objects_dir, objects_dir / "objects") or not path.is_file() or digest(path) != item["object_sha256"]:
             raise ValueError(f"object manifest mismatch: {path}")
         object_paths.append(path)
     if not object_paths:
@@ -63,12 +67,28 @@ def build(sdk: Path, objects_dir: Path, output: Path) -> dict[str, object]:
     probe_object = output / "vita_aot_probe.o"
     compiler = tool(sdk, "arm-vita-eabi-gcc")
     include = ["-I", str(ROOT / "guest_aot"), "-I", str(sdk / "arm-vita-eabi" / "include")]
+    probe_defines = ["-DDSMR_VITA_SDK=1"]
+    if diagnostic_skip_hash:
+        probe_defines.append("-DDSMR_DIAGNOSTIC_SKIP_HASH=1")
     run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", *FLAGS,
-         "-DDSMR_VITA_SDK=1", *include, "-c", str(ROOT / "vita_aot_probe.c"),
+         *probe_defines, *include, "-c", str(ROOT / "vita_aot_probe.c"),
          "-o", str(probe_object)])
+    binding_object = None
+    if bindings is not None:
+        bindings = bindings.resolve()
+        if bindings.suffix != ".c" or not bindings.is_file():
+            raise FileNotFoundError(f"binding source not found: {bindings}")
+        binding_object = output / "guest_bindings.o"
+        run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", *FLAGS,
+             *probe_defines, *include, "-I", str(ROOT), "-c",
+             str(bindings), "-o", str(binding_object)])
     elf = output / "dsmr-aot-probe.elf"
-    run([compiler, *FLAGS, "-Wl,-q", "-o", str(elf), str(probe_object),
-         *(str(path) for path in object_paths), "-lSceProcessmgr_stub", "-lm"])
+    link_objects = [str(probe_object)]
+    if binding_object is not None:
+        link_objects.append(str(binding_object))
+    link_objects.extend(str(path) for path in object_paths)
+    run([compiler, *FLAGS, "-Wl,-q", "-o", str(elf), *link_objects,
+         "-lSceProcessmgr_stub", "-lm"])
     elf_create = tool(sdk, "vita-elf-create")
     fself = tool(sdk, "vita-make-fself")
     mksfo = tool(sdk, "vita-mksfoex")
@@ -91,6 +111,8 @@ def build(sdk: Path, objects_dir: Path, output: Path) -> dict[str, object]:
         "aot_objects": len(object_paths),
         "guest_sha256": manifest.get("guest_sha256"),
         "coverage_sha256": manifest.get("coverage_sha256"),
+        "bindings": str(bindings) if bindings is not None else None,
+        "diagnostic_skip_hash": diagnostic_skip_hash,
         "game_data_read": False,
         "entries": entries,
         "vpk": str(vpk),
@@ -107,10 +129,13 @@ def main() -> int:
                         default=Path(os.environ["VITASDK"]) if os.environ.get("VITASDK") else None,
                         required=not bool(os.environ.get("VITASDK")))
     parser.add_argument("--objects", type=Path, required=True)
+    parser.add_argument("--bindings", type=Path)
+    parser.add_argument("--diagnostic-skip-hash", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
-        print(json.dumps(build(args.sdk, args.objects, args.output),
+        print(json.dumps(build(args.sdk, args.objects, args.output, args.bindings,
+                               args.diagnostic_skip_hash),
                          ensure_ascii=False, indent=2))
     except (FileExistsError, FileNotFoundError, OSError, RuntimeError, ValueError,
             zipfile.BadZipFile) as exc:
