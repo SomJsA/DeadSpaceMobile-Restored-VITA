@@ -8,7 +8,8 @@ import unittest
 
 import psutil
 
-from run_vita3k import GUEST_RELATIVE, REPORT_RELATIVE, make_state, parse_report, run_emulator, seed_files
+from run_vita3k import (GUEST_RELATIVE, REPORT_RELATIVE, copy_resources, make_state,
+                       parse_report, run_emulator, seed_files)
 
 
 class RunnerStateTests(unittest.TestCase):
@@ -42,6 +43,23 @@ class RunnerStateTests(unittest.TestCase):
             report = Path(temporary) / "aot-probe.txt"
             report.touch()
             self.assertEqual(parse_report(report), {"present": False})
+
+    def test_resource_cache_is_copied_and_cannot_seed_mutable_data(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache = root / "cache"
+            cache.mkdir()
+            (cache / "font.bin").write_bytes(b"resource")
+            state = root / "state"
+            result = copy_resources(state, cache)
+            self.assertEqual(result["files"], 1)
+            copied = state / GUEST_RELATIVE.parent / "published/font.bin"
+            copied.write_bytes(b"changed")
+            self.assertEqual((cache / "font.bin").read_bytes(), b"resource")
+            (cache / "var").mkdir()
+            (cache / "var" / "save.sb").write_bytes(b"save")
+            with self.assertRaises(ValueError):
+                copy_resources(root / "other-state", cache)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows Job Object integration tests")
@@ -79,6 +97,10 @@ class RunnerProcessTests(unittest.TestCase):
                 pass
             self.assertEqual(result["leftover_processes"], [])
             self.assertGreater(result["peak_process_tree_rss_bytes"], 0)
+            self.assertGreaterEqual(result["process_seconds"], 0)
+            self.assertGreaterEqual(result["cleanup_seconds"], 0)
+            self.assertAlmostEqual(result["elapsed_seconds"],
+                                   result["process_seconds"] + result["cleanup_seconds"], places=2)
             self.assertEqual(result["timed_out"], expected_exit is None)
             self.assertEqual(result["exit_code"], 1 if expected_exit is None else expected_exit)
 

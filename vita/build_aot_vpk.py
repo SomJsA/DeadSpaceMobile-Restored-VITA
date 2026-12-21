@@ -12,6 +12,7 @@ import subprocess
 import zipfile
 
 from package_vpk import package
+from aot_budget import DAILY
 
 
 ROOT = Path(__file__).resolve().parent
@@ -43,7 +44,10 @@ def digest(path: Path) -> str:
 
 def build(sdk: Path, objects_dir: Path, output: Path,
           bindings: Path | None = None,
-          diagnostic_skip_hash: bool = False) -> dict[str, object]:
+          diagnostic_skip_hash: bool = False,
+          call_budget: int = DAILY["calls"], tick_budget: int = DAILY["ticks"]) -> dict[str, object]:
+    if not (0 < call_budget <= 0xffffffff and 0 < tick_budget <= 0xffffffff):
+        raise ValueError("probe budgets must be positive 32-bit integers")
     sdk = sdk.resolve()
     objects_dir = objects_dir.resolve()
     output = output.resolve()
@@ -68,6 +72,7 @@ def build(sdk: Path, objects_dir: Path, output: Path,
     compiler = tool(sdk, "arm-vita-eabi-gcc")
     include = ["-I", str(ROOT / "guest_aot"), "-I", str(sdk / "arm-vita-eabi" / "include")]
     probe_defines = ["-DDSMR_VITA_SDK=1"]
+    probe_defines.extend([f"-DDSMR_CALL_BUDGET={call_budget}u", f"-DDSMR_TICK_BUDGET={tick_budget}u"])
     if diagnostic_skip_hash:
         probe_defines.append("-DDSMR_DIAGNOSTIC_SKIP_HASH=1")
     run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", *FLAGS,
@@ -113,6 +118,8 @@ def build(sdk: Path, objects_dir: Path, output: Path,
         "coverage_sha256": manifest.get("coverage_sha256"),
         "bindings": str(bindings) if bindings is not None else None,
         "diagnostic_skip_hash": diagnostic_skip_hash,
+        "call_budget": call_budget,
+        "tick_budget": tick_budget,
         "game_data_read": False,
         "entries": entries,
         "vpk": str(vpk),
@@ -131,11 +138,13 @@ def main() -> int:
     parser.add_argument("--objects", type=Path, required=True)
     parser.add_argument("--bindings", type=Path)
     parser.add_argument("--diagnostic-skip-hash", action="store_true")
+    parser.add_argument("--call-budget", type=int, default=DAILY["calls"])
+    parser.add_argument("--tick-budget", type=int, default=DAILY["ticks"])
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
         print(json.dumps(build(args.sdk, args.objects, args.output, args.bindings,
-                               args.diagnostic_skip_hash),
+                               args.diagnostic_skip_hash, args.call_budget, args.tick_budget),
                          ensure_ascii=False, indent=2))
     except (FileExistsError, FileNotFoundError, OSError, RuntimeError, ValueError,
             zipfile.BadZipFile) as exc:

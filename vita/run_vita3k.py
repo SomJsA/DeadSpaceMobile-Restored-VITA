@@ -85,6 +85,30 @@ def seed_files(state: Path, specs: list[str]) -> list[dict[str, object]]:
     return seeded
 
 
+def copy_resources(state: Path, cache: Path) -> dict[str, object]:
+    source = cache.resolve(strict=True)
+    target_root = state / GUEST_RELATIVE.parent / "published"
+    if not source.is_dir():
+        raise NotADirectoryError(str(source))
+    if source == target_root or source in target_root.parents:
+        raise ValueError("resource cache cannot contain the destination")
+    files = 0
+    logical_bytes = 0
+    for path in sorted(source.rglob("*")):
+        if path.is_symlink() or source not in path.resolve().parents:
+            raise ValueError(f"resource entry leaves the cache: {path}")
+        if path.is_file():
+            relative = path.relative_to(source)
+            if relative.parts[0].casefold() == "var":
+                raise ValueError("resource cache must exclude mutable published/var data")
+            target = target_root / relative
+            copy_input(path, target)
+            files += 1
+            logical_bytes += target.stat().st_size
+    return {"source": str(source), "state_path": str(target_root), "files": files,
+            "logical_bytes": logical_bytes}
+
+
 def parse_report(path: Path) -> dict[str, object]:
     if not path.is_file():
         return {"present": False}
@@ -134,6 +158,7 @@ def run_emulator(command: list[str], cwd: Path, stdout_path: Path, stderr_path: 
                 peak_rss = max(peak_rss, total_rss(job.pids()))
                 time.sleep(min(0.025, remaining))
         finally:
+            cleanup_started = time.monotonic()
             if proc.stdin and not proc.stdin.closed:
                 proc.stdin.close()
             # Keep process ownership in the kernel even if the launcher exited.
@@ -151,8 +176,11 @@ def run_emulator(command: list[str], cwd: Path, stdout_path: Path, stderr_path: 
             except subprocess.TimeoutExpired:
                 if proc.pid not in remaining_pids:
                     remaining_pids.append(proc.pid)
+    finished = time.monotonic()
     return {
-        "elapsed_seconds": round(time.monotonic() - started, 3), "timeout_seconds": timeout,
+        "elapsed_seconds": round(finished - started, 3), "timeout_seconds": timeout,
+        "process_seconds": round(cleanup_started - started, 3),
+        "cleanup_seconds": round(finished - cleanup_started, 3),
         "timed_out": timed_out, "exit_code": returncode,
         "peak_process_tree_rss_bytes": peak_rss,
         "leftover_processes": [{"pid": pid} for pid in remaining_pids],
@@ -172,6 +200,8 @@ def run(args: argparse.Namespace) -> dict[str, object]:
     if args.timeout <= 0 or not math.isfinite(args.timeout):
         raise ValueError("timeout must be finite and positive")
     make_state(state, args.config_template, guest_memory)
+    resource_cache = getattr(args, "resource_cache", None)
+    resources = copy_resources(state, resource_cache) if resource_cache is not None else None
     seeded = seed_files(state, args.seed_file)
     stdout_path, stderr_path = state / "vita3k-stdout.log", state / "vita3k-stderr.log"
     command = [str(exe), "-f", "-c", str(state / "config.yml"), "--keep-config",
@@ -186,6 +216,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
         "guest_sha256": guest_sha256, **execution,
         "stdout": str(stdout_path), "stderr": str(stderr_path),
         "seeded_files": seeded,
+        "resources": resources,
         "probe": parse_report(state / REPORT_RELATIVE),
     }
     (state / "run-report.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
@@ -203,6 +234,7 @@ def main() -> int:
     parser.add_argument("--guest-memory", type=Path)
     parser.add_argument("--seed-file", action="append", default=[], metavar="DEST=SOURCE",
                         help="copy a file into ux0/data/DeadSpaceMobileRestored in the new state")
+    parser.add_argument("--resource-cache", type=Path, help="copy a prepared published resource directory")
     parser.add_argument("--timeout", type=float, default=25.0)
     args = parser.parse_args()
     try:

@@ -4,6 +4,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef DSMR_CALL_BUDGET
+#define DSMR_CALL_BUDGET 7000000u
+#endif
+#ifndef DSMR_TICK_BUDGET
+#define DSMR_TICK_BUDGET 8000000u
+#endif
+
 #ifdef DSMR_VITA_SDK
 #include <psp2/kernel/processmgr.h>
 #include <psp2/io/fcntl.h>
@@ -278,7 +285,7 @@ int main(void) {
   frame.write = write_guest;
   frame.regs[13] = 0x01f00000u;
   frame.regs[15] = 0x3af0u;
-  frame.ticks_left = 2000000;
+  frame.ticks_left = DSMR_TICK_BUDGET;
 
   uint32_t status = DS_AOT_CONTINUE;
   unsigned calls = 0;
@@ -322,7 +329,7 @@ int main(void) {
   uint32_t trace_status[64] = {0};
   uint32_t recent_pc[32] = {0};
   uint32_t recent_status[32] = {0};
-  while (calls < 500000 && frame.ticks_left != 0 && status == DS_AOT_CONTINUE) {
+  while (calls < DSMR_CALL_BUDGET && frame.ticks_left != 0 && status == DS_AOT_CONTINUE) {
     if (calls < 64) trace_pc[calls] = frame.regs[15];
     recent_pc[calls % 32u] = frame.regs[15];
     if (frame.regs[15] == 0x00385454u) ++pc_385454_hits;
