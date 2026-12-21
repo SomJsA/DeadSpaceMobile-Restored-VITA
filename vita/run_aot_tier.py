@@ -37,15 +37,21 @@ def main() -> int:
     try:
         with redirect_stdout(sys.stderr):
             built = build(args.sdk, args.objects, args.build_output, args.bindings,
-                          call_budget=budget["calls"], tick_budget=budget["ticks"])
+                          call_budget=budget["calls"])
         args.vpk = Path(built["vpk"])
         args.timeout = budget["timeout"]
         report = run(args)
         probe = report["probe"]
+        remaining_ticks = probe.get("ticks")
+        start_ticks = built["tick_counter_start"]
         report.update({"budget_tier": args.tier, "budget_calls": budget["calls"],
-                       "budget_ticks": budget["ticks"],
+                       "budget_ticks": built["tick_budget"],
+                       "tick_counter_start": start_ticks,
+                       "ticks_consumed": (start_ticks - remaining_ticks
+                                          if isinstance(remaining_ticks, int) and 0 <= remaining_ticks <= start_ticks
+                                          else None),
                        "budget_exhausted": (probe.get("status") == 0 and
-                                            (probe.get("calls", 0) >= budget["calls"] or probe.get("ticks") == 0))})
+                                            probe.get("calls", 0) >= budget["calls"])})
         report_path = args.state.resolve() / "run-report.json"
         report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     except (OSError, RuntimeError, ValueError) as exc:

@@ -60,10 +60,12 @@ python -B vita\run_aot_tier.py --tier daily --sdk $env:VITASDK `
 
 `--resource-cache` optionally stages a locally prepared `published` directory. Exclude mutable save data. Keep all resources outside Git.
 
-| Test tier | Dispatch limit | Tick limit | Emulator process deadline |
-| --- | ---: | ---: | ---: |
-| `daily` (default) | 7,000,000 | 8,000,000 | 40 s |
-| `milestone` | 12,000,000 | 14,000,000 | 75 s |
+| Test tier | Dispatch limit | Emulator process deadline |
+| --- | ---: | ---: |
+| `daily` (default) | 7,000,000 | 40 s |
+| `milestone` | 12,000,000 | 75 s |
+
+Both tiers report guest ticks consumed using the AOT instruction counter. The builder also accepts `--tick-budget` for a specific short diagnostic when an instruction-count stop is needed.
 
 The runner stages independent input copies and contains the emulator process tree in a Windows Job Object. `run-report.json` records the package hash, exit code, process and cleanup times, memory samples, probe counters and budget exhaustion. Exit code 2 flags timeout or unconfirmed cleanup. For the guest outcome, inspect `exit_code` and `probe` in the report. These diagnostic limits do not model real Vita performance.
 

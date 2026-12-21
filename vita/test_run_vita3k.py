@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -5,8 +7,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import psutil
+
+import run_aot_tier
+from aot_budget import TICK_COUNTER_START
 
 from run_vita3k import (GUEST_RELATIVE, REPORT_RELATIVE, copy_resources, make_state,
                        parse_report, run_emulator, seed_files)
@@ -60,6 +66,32 @@ class RunnerStateTests(unittest.TestCase):
             (cache / "var" / "save.sb").write_bytes(b"save")
             with self.assertRaises(ValueError):
                 copy_resources(root / "other-state", cache)
+
+
+class TierBudgetTests(unittest.TestCase):
+    def test_profiles_measure_ticks_without_an_independent_limit(self):
+        for tier, calls, seconds in (("daily", 7_000_000, 40), ("milestone", 12_000_000, 75)):
+            with self.subTest(tier=tier), tempfile.TemporaryDirectory() as temporary:
+                state = Path(temporary)
+                args = ["run_aot_tier.py", "--tier", tier, "--sdk", temporary,
+                        "--objects", temporary, "--build-output", temporary,
+                        "--state", temporary, "--config-template", temporary,
+                        "--guest-memory", temporary, "--vita3k", temporary]
+                probe = {"status": 0, "calls": calls, "ticks": TICK_COUNTER_START - 15_000_001}
+                report = {"probe": probe, "timed_out": False, "leftover_processes": []}
+                built = {"vpk": str(state / "test.vpk"), "tick_budget": None,
+                         "tick_counter_start": TICK_COUNTER_START}
+                with (patch.object(sys, "argv", args),
+                      patch.object(run_aot_tier, "build", return_value=built) as build,
+                      patch.object(run_aot_tier, "run", return_value=report) as run,
+                      redirect_stdout(StringIO())):
+                    self.assertEqual(run_aot_tier.main(), 0)
+                self.assertEqual(build.call_args.kwargs, {"call_budget": calls})
+                self.assertEqual(run.call_args.args[0].timeout, seconds)
+                saved = json.loads((state / "run-report.json").read_text(encoding="utf-8"))
+                self.assertIsNone(saved["budget_ticks"])
+                self.assertEqual(saved["ticks_consumed"], 15_000_001)
+                self.assertTrue(saved["budget_exhausted"])
 
 
 @unittest.skipUnless(os.name == "nt", "Windows Job Object integration tests")

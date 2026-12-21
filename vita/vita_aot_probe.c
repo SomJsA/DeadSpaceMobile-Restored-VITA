@@ -8,7 +8,7 @@
 #define DSMR_CALL_BUDGET 7000000u
 #endif
 #ifndef DSMR_TICK_BUDGET
-#define DSMR_TICK_BUDGET 8000000u
+#define DSMR_TICK_BUDGET UINT64_MAX
 #endif
 
 #ifdef DSMR_VITA_SDK
