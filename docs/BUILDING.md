@@ -47,6 +47,8 @@ python -B vita\prepare_guest_image.py --manifest $manifest --output $guestMemory
 python -B vita\compile_aot.py --sdk $env:VITASDK --generated $generated --output $objects
 ```
 
+If the object build is interrupted after writing a checkpoint, rerun `compile_aot.py` with the interrupted directory as `--previous` and choose a new `--output` directory. The compiler verifies reusable objects, source, headers and compiler settings before linking them into the new directory. Pass the completed directory to the runner once `aot-objects.json` exists.
+
 Use a fresh output and emulator state directory for each run.
 
 ```powershell

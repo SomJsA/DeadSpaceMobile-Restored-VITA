@@ -54,6 +54,26 @@ class CompileReuseTests(unittest.TestCase):
         self.assertEqual((output / "objects" / "changed.o").read_bytes(), b"new translation")
         self.assertEqual((self.previous / "objects" / "changed.o").read_bytes(), b"old translation")
 
+    def test_interrupted_batch_reuses_only_completed_objects(self) -> None:
+        interrupted = self.root / "interrupted"
+
+        def fail_second_compile(command: list[str], timeout: int) -> None:
+            self.compile(command, timeout)
+            if Path(command[-1]).name == "same.o":
+                raise RuntimeError("compiler interrupted")
+
+        with patch.object(compile_aot, "run", side_effect=fail_second_compile):
+            with self.assertRaisesRegex(RuntimeError, "compiler interrupted"):
+                compile_aot.compile_batch(self.root, self.generated, interrupted, opt_level="O1")
+        self.assertFalse((interrupted / "aot-objects.json").exists())
+        output = self.root / "resumed"
+        report = compile_aot.compile_batch(self.root, self.generated, output,
+                                           previous=interrupted, opt_level="O1")
+        self.assertEqual(report["reused"], ["changed.c"])
+        self.assertEqual(report["compiled"], ["same.c"])
+        self.assertTrue((output / "aot-objects.json").is_file())
+        self.assertFalse((output / "aot-objects.partial.json").exists())
+
     def test_header_or_compile_flag_changes_invalidate_cache(self) -> None:
         for cause, header, optimization in (("header", "new header", "O1"),
                                             ("flags", "old header", "O2")):

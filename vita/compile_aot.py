@@ -93,7 +93,11 @@ def compile_batch(sdk: Path, generated: Path, output: Path,
         previous = previous.resolve()
         if previous == output:
             raise ValueError("previous object directory and output must differ")
-        previous_manifest = json.loads((previous / "aot-objects.json").read_text(encoding="utf-8"))
+        try:
+            receipt = (previous / "aot-objects.json").read_text(encoding="utf-8")
+        except FileNotFoundError:
+            receipt = (previous / "aot-objects.partial.json").read_text(encoding="utf-8")
+        previous_manifest = json.loads(receipt)
         if previous_manifest.get("compiler_context") == context:
             for row in previous_manifest.get("objects", []):
                 old_path = Path(row["object"]).resolve()
@@ -121,6 +125,21 @@ def compile_batch(sdk: Path, generated: Path, output: Path,
     rows = []
     compiled: list[str] = []
     reused: list[str] = []
+    report = {
+        "schema": 1,
+        "target": "arm-vita-eabi / ARMv7 hard-float",
+        "guest_sha256": coverage.get("guest_sha256"),
+        "coverage_sha256": digest(coverage_path),
+        "source_count": len(sources),
+        "compiled": compiled,
+        "reused": reused,
+        "opt_level": opt_level,
+        "compiler_context": context,
+        "objects": rows,
+        "game_data_read": False,
+    }
+    checkpoint = output / "aot-objects.partial.json"
+    pending = checkpoint.with_suffix(".tmp")
     for source in sources:
         object_file = objects / f"{source.stem}.o"
         source_hash = digest(source)
@@ -147,21 +166,11 @@ def compile_batch(sdk: Path, generated: Path, output: Path,
                      "preprocessed_sha256": preprocessed_hash,
                      "object": str(object_file), "object_sha256": digest(object_file),
                      "bytes": object_file.stat().st_size})
-    report = {
-        "schema": 1,
-        "target": "arm-vita-eabi / ARMv7 hard-float",
-        "guest_sha256": coverage.get("guest_sha256"),
-        "coverage_sha256": digest(coverage_path),
-        "source_count": len(rows),
-        "compiled": compiled,
-        "reused": reused,
-        "opt_level": opt_level,
-        "compiler_context": context,
-        "objects": rows,
-        "game_data_read": False,
-    }
-    (output / "aot-objects.json").write_text(json.dumps(report, indent=2) + "\n",
-                                             encoding="utf-8")
+        # Publish only completed objects. An interrupted write leaves the last
+        # complete checkpoint readable and does not make the batch linkable.
+        pending.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        pending.replace(checkpoint)
+    checkpoint.replace(output / "aot-objects.json")
     return report
 
 
@@ -175,7 +184,7 @@ def main() -> int:
     parser.add_argument("--compile-timeout", type=int, default=600,
                         help="per-translation-unit compiler timeout in seconds")
     parser.add_argument("--previous", type=Path,
-                        help="hard-link unchanged objects from this verified object directory")
+                        help="reuse verified objects from a completed or interrupted batch")
     parser.add_argument("--opt-level", choices=("O0", "O1", "O2", "Os"), default="O2",
                         help="GCC optimization level for the batch")
     args = parser.parse_args()
