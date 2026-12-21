@@ -1,0 +1,75 @@
+# Building and testing on Windows
+
+## Requirements
+
+- Python 3.10 or later, CMake and a host C compiler.
+- [VitaSDK](https://vitasdk.org/) with the `arm-vita-eabi` compiler and Vita packaging tools.
+- [Vita3K](https://vita3k.org/) for emulator tests and a local configuration template containing `pref-path`.
+- Python packages `capstone` and `psutil`.
+
+Run the commands from the repository root. Choose an unused output directory outside the checkout. Set the following paths for your local installation.
+
+```powershell
+python -m pip install capstone psutil
+$env:VITASDK = Read-Host 'VitaSDK directory'
+$vita3k = Read-Host 'Vita3K executable'
+$config = Read-Host 'Vita3K configuration template'
+$work = Read-Host 'External work directory'
+New-Item -ItemType Directory -Path $work -Force | Out-Null
+```
+
+## Smoke test without game data
+
+```powershell
+python -B vita\probe.py
+python -B vita\build_probe.py --sdk $env:VITASDK --output (Join-Path $work 'probe')
+```
+
+The probe checks the toolchain and packages a minimal Vita executable. It does not require any game input. The VPK contains `eboot.bin` and `sce_sys/param.sfo`.
+
+## Experimental game startup
+
+Use your own supported iOS 1.3.34 ARMv7 game input. The input verifier checks its executable, bundle and architecture before translation. The supported Mach-O has bundle ID `com.ea.deadspace.bv`, size 18,428,848 bytes and executable SHA-256 `4732db2574300a5407b783c72e0caa6002e961441379cbb86ef5780fa06d36f0`. Generated files must stay in the external work directory. The following example builds a bounded startup probe from the current development source.
+
+```powershell
+$ipa = Read-Host 'Path to your own compatible IPA'
+$inputDir = Join-Path $work 'input'
+$manifest = Join-Path $inputDir 'aot-input.json'
+$generated = Join-Path $work 'generated'
+$objects = Join-Path $work 'objects'
+$bindings = Join-Path $work 'bindings.c'
+$guestMemory = Join-Path $work 'guest-memory.bin'
+
+python -B vita\prepare_aot_input.py --ipa $ipa --output $inputDir
+python -B vita\guest_aot\translate.py --input $manifest --output $generated --limit 100000
+python -B vita\generate_bindings.py --manifest $manifest --output $bindings
+python -B vita\prepare_guest_image.py --manifest $manifest --output $guestMemory
+python -B vita\compile_aot.py --sdk $env:VITASDK --generated $generated --output $objects
+```
+
+Use a fresh output and emulator state directory for each run.
+
+```powershell
+python -B vita\run_aot_tier.py --tier daily --sdk $env:VITASDK `
+  --objects $objects --bindings $bindings --build-output (Join-Path $work 'aot-build') `
+  --vita3k $vita3k --state (Join-Path $work 'aot-state') --config-template $config `
+  --guest-memory $guestMemory
+```
+
+`--resource-cache` optionally stages a locally prepared `published` directory. Exclude mutable save data. Keep all resources outside Git.
+
+| Test tier | Dispatch limit | Tick limit | Emulator process deadline |
+| --- | ---: | ---: | ---: |
+| `daily` (default) | 7,000,000 | 8,000,000 | 40 s |
+| `milestone` | 12,000,000 | 14,000,000 | 75 s |
+
+The runner stages independent input copies and contains the emulator process tree in a Windows Job Object. `run-report.json` records the package hash, exit code, process and cleanup times, memory samples, probe counters and budget exhaustion. Exit code 2 flags timeout or unconfirmed cleanup. For the guest outcome, inspect `exit_code` and `probe` in the report. These diagnostic limits do not model real Vita performance.
+
+## Running unit tests
+
+```powershell
+python -B -m unittest discover -s vita -p 'test_*.py' -q
+python -B -m unittest discover -s vita\guest_aot -p 'test_*.py' -q
+```
+
+The Windows process containment tests exercise actual child processes. Test reports and emulator states should stay local.

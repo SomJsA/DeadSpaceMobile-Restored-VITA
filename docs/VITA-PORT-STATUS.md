@@ -1,38 +1,17 @@
-# Dead Space Mobile Restored Vita 开发状态
+# Development status
 
-## 项目范围
+Updated December 21, 2026.
 
-使用用户提供的 iOS 1.3.34 ARMv7/Thumb 游戏输入，通过 AOT 翻译器和 VitaSDK 构建 Vita 应用。游戏数据、生成的翻译单元、存档与测试证据保存在 Git 仓库外。
+The main branch contains the ARMv7 AOT pipeline, an early startup probe, a validated object cache and a bounded Vita3K test runner. The following results come from experimental runtime builds under development.
 
-| 来源 | 基线提交 | 用途 |
-| --- | --- | --- |
-| Mobile Restored hub | `b9cac06cf63488f047d802c0dda90d1f1964d7f2` | 项目目标 |
-| Android source | `6388d9aed47b07e59f2d32dc63664f4babc9b8b7` | HyperHLE 平台参考 |
-| iOS source | `e95af857959faaa049d2ff205d43c4a617159e87` | ARMv7 AOT 与 HLE 参考 |
-
-支持的来宾输入为 bundle ID `com.ea.deadspace.bv`、版本 `1.3.34`、18,428,848 字节的 ARMv7 Mach-O，SHA-256 为 `4732db2574300a5407b783c72e0caa6002e961441379cbb86ef5780fa06d36f0`。
-
-## 2026-12-21 测试进展
-
-目前主分支提供基础 AOT 启动探针、按编译输入校验的对象缓存、带进程树隔离的 Vita3K 运行器与两档有界实验配置。两档实际构建并在 Vita3K 验证，均复现早期启动探针的 `0x00589900` 停点。更深的运行时实验仍处于验证阶段。
-
-以下为独立运行时实验在 Vita3K 上的实测结果。
-
-| 验收项 | 结果 |
+| Milestone | Status |
 | --- | --- |
-| Mach-O 初始化 | 执行全部 649 项静态构造器 |
-| 存档 | 游戏生成 108 字节存档，在第二次启动时读回并解析。同样验证了无外部存档播种时自行创建及读回 |
-| 资源 | 读取原 IPA 中 75,072 字节的本地化资源，完成 1,965 项字符串解析 |
-| 图形 | 44 次 GL 初始化调用，尚未呈现真实游戏帧 |
-| 首章 | 主菜单、从新档进入第一章、输入与音频均待验收 |
+| Program initialization | All 649 Mach-O static initializers have executed in Vita3K. |
+| Save storage | Game-generated save creation, writing, closing and subsequent readback have been verified. |
+| Resource loading | A real localization resource was read and all 1,965 strings were parsed. Level and rendering resources remain to be verified. |
+| Graphics | Game GL initialization calls have been observed. A rendered game frame is pending. |
+| Playability | Main menu, starting Chapter 1 on a fresh save, input and audio remain pending. |
 
-已执行到默认字体加载路径，`VFS::OpenInputStream` 返回空流导致 `TTFInfo::ReadHeader` 访问失败。修复此处的路径、流对象及兼容层语义后，继续验证字体与游戏渲染资源的读取及真正的 GLES 后端。
+Development is focused on VFS root-path resolution for the font and level-index resources, followed by graphics presentation and level startup. Physical Vita performance, memory usage and compatibility require hardware testing.
 
-## 测试与后续验收
-
-- 构建命令与 daily / milestone 运行配置见 [README](../README.md)。每次运行使用独立外部目录，报告记录输入、VPK 指纹、有限预算、停点及进程清理结果。
-- 第一阶段验证游戏实际资源读取、真实绘制和呈现，再验证可操作的主菜单。
-- 下一阶段从无预置存档的全新状态进入第一章，检查输入、音频、实际存档写入与回读。
-- 实机性能及内存余量需在 Vita 上测量。模拟器执行时限用于诊断；真实硬件的渲染、内存与时序仍需单独验证。
-
-当前尚无可供游玩验收的发布版本。
+There is no playable release at this stage. See the [build guide](BUILDING.md) for the diagnostic workflow available on the main branch.
