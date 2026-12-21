@@ -93,6 +93,26 @@ class TierBudgetTests(unittest.TestCase):
                 self.assertEqual(saved["ticks_consumed"], 15_000_001)
                 self.assertTrue(saved["budget_exhausted"])
 
+    def test_timeout_preserves_report_without_a_probe(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary)
+            args = ["run_aot_tier.py", "--sdk", temporary, "--objects", temporary,
+                    "--build-output", temporary, "--state", temporary,
+                    "--config-template", temporary, "--guest-memory", temporary,
+                    "--vita3k", temporary]
+            report = {"probe": {"present": False}, "timed_out": True, "leftover_processes": []}
+            built = {"vpk": str(state / "fixture.vpk"), "tick_budget": None,
+                     "tick_counter_start": TICK_COUNTER_START}
+            with (patch.object(sys, "argv", args),
+                  patch.object(run_aot_tier, "build", return_value=built),
+                  patch.object(run_aot_tier, "run", return_value=report),
+                  redirect_stdout(StringIO())):
+                self.assertEqual(run_aot_tier.main(), 2)
+            saved = json.loads((state / "run-report.json").read_text(encoding="utf-8"))
+            self.assertTrue(saved["timed_out"])
+            self.assertIsNone(saved["ticks_consumed"])
+            self.assertEqual(saved["budget_calls"], 7_000_000)
+
 
 @unittest.skipUnless(os.name == "nt", "Windows Job Object integration tests")
 class RunnerProcessTests(unittest.TestCase):
