@@ -1130,7 +1130,12 @@ int main(void) {
     int fd = sceIoOpen("ux0:data/DeadSpaceMobileRestored/aot-probe.txt",
                        SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0600);
     if (fd >= 0) {
-      sceIoWrite(fd, report, (SceSize)length);
+      if (length > 0) {
+        /* snprintf returns the required length even when it truncates. */
+        size_t report_bytes = (size_t)length;
+        if (report_bytes >= sizeof(report)) report_bytes = sizeof(report) - 1;
+        sceIoWrite(fd, report, (SceSize)report_bytes);
+      }
       sceIoClose(fd);
     }
   }
