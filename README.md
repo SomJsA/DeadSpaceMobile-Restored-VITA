@@ -12,11 +12,11 @@ remain outside Git.
 
 ## Current stage
 
-The repository started empty. The first milestone is a data-free AOT and Vita
-packaging probe. It must compile a small ARMv7/Thumb fixture through the same
-translator ABI used by the game, create a SELF and a VPK, and run to a clean
-exit in Vita3K. The next milestone accepts a user-provided 1.3.34 IPA, prepares
-the verified ARMv7 Mach-O input, and links generated AOT units into a Vita host.
+The main branch contains the AOT and Vita packaging pipeline, an early game
+startup probe, and a bounded Windows Vita3K runner. Experimental runtime
+builds have advanced through static initialization, save serialization and
+localized string loading. See [development status](docs/VITA-PORT-STATUS.md)
+for the current test results and integration boundaries.
 
 The actual game acceptance condition is a real game entry, resource reads from
 the user data directory, a valid game-rendered frame, input, audio, and clean
@@ -62,6 +62,28 @@ the guest outcome. For a readback run, use a new state directory and pass the
 previously generated save with `--seed-file DEST=SOURCE`. Set `DEST` to its
 relative path under `ux0/data/DeadSpaceMobileRestored`. The report records each
 seed's SHA-256 before launch.
+
+For repeatable AOT diagnostics, `vita/run_aot_tier.py` builds and runs with
+matching dispatch, instruction tick, and emulator time limits. Pass the
+external object manifest directory and generated binding source explicitly.
+
+| Tier | Dispatches | Ticks | Process timeout |
+| --- | ---: | ---: | ---: |
+| `daily` (default) | 7,000,000 | 8,000,000 | 40 s |
+| `milestone` | 12,000,000 | 14,000,000 | 75 s |
+
+```powershell
+python -B vita\run_aot_tier.py --tier daily --sdk $env:VITASDK `
+  --objects $objects --bindings $bindings --build-output $buildDir `
+  --vita3k $vita3k --state $runDir --config-template $config `
+  --guest-memory $guestMemory --resource-cache $publishedCache
+```
+
+`--resource-cache` is an optional prepared `published` directory without
+mutable save data. Resources are copied into each isolated state. The report
+records the selected budget, budget exhaustion, and separate process and
+cleanup times. These limits are test boundaries. Hardware performance
+calibration requires measurements on Vita.
 
 ## Source and data boundary
 
