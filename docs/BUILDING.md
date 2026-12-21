@@ -76,7 +76,9 @@ python -B vita\run_aot_tier.py --tier daily --sdk $env:VITASDK `
   --guest-memory $guestMemory
 ```
 
-`--resource-cache` optionally stages a locally prepared `published` directory. Exclude mutable save data. Keep all resources outside Git.
+For a game startup or rendering test, pass `--resource-cache` with the path to your locally prepared `published` directory. For the English startup path, check that it contains `data/level_index.sb`, `fonts/RussellSquare.ttf` and `stringdata/ENG_US/deadspace_iphone.bin`. Keep mutable save data out of the input cache and all resources outside Git.
+
+The runner records the staged file count under `resources` in `run-report.json`. A probe can create a `published/var` save directory even when no source resources were staged. If startup stops while loading fonts or layouts, check the resource count and emulator log for missing files before diagnosing guest code.
 
 | Test tier | Dispatch limit | Emulator process deadline |
 | --- | ---: | ---: |
