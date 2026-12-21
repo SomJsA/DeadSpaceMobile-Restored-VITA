@@ -12,3 +12,11 @@ else()
   target_compile_options(dsmr_vita_probe_host PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(dsmr_ttf_host_test test_ttf_host.c)
+  add_executable(dsmr_coregraphics_font_host_test test_coretext_host.c)
+  add_test(NAME truetype_metrics COMMAND dsmr_ttf_host_test)
+  add_test(NAME coregraphics_font_provider COMMAND dsmr_coregraphics_font_host_test)
+endif()

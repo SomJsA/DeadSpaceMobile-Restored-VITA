@@ -76,4 +76,12 @@ python -B -m unittest discover -s vita -p 'test_*.py' -q
 python -B -m unittest discover -s vita\guest_aot -p 'test_*.py' -q
 ```
 
-The Windows process containment tests exercise actual child processes. Test reports and emulator states should stay local.
+The Windows process containment tests exercise actual child processes. The standalone C font metrics and CoreGraphics provider tests use synthetic font data and can be built and run with a host compiler.
+
+```powershell
+cmake -S vita -B (Join-Path $work 'host-font-tests')
+cmake --build (Join-Path $work 'host-font-tests') --config Release
+ctest --test-dir (Join-Path $work 'host-font-tests') -C Release --output-on-failure
+```
+
+Test reports and emulator states should stay local.
