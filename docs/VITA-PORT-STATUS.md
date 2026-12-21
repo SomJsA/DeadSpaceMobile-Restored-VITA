@@ -7,11 +7,12 @@ The main branch contains the ARMv7 AOT pipeline, an early startup probe, a valid
 | Milestone | Status |
 | --- | --- |
 | Program initialization | All 649 Mach-O static initializers have executed in Vita3K. |
-| Save storage | Game-generated save creation, writing, closing and subsequent readback have been verified. |
-| Resource loading | A real localization resource was read and all 1,965 strings were parsed. Level and rendering resources remain to be verified. |
-| Graphics | Game GL initialization calls have been observed. A rendered game frame is pending. |
-| Playability | Main menu, starting Chapter 1 on a fresh save, input and audio remain pending. |
+| Save storage | A run with no seeded saves created survival, settings and achievement saves. A second process reopened all three and preserved their contents. |
+| Resource loading | The runtime parsed all 1,965 localization strings and opened the TrueType font, UI layout and level index. Chapter assets still need verification during level startup. |
+| Graphics | Game GL calls have reached state-only bindings. A rendered game frame is pending. |
+| Audio | The FMOD worker reached its mixer callback. PCM output and audible playback remain unverified. |
+| Playability | A usable main menu, input and starting Chapter 1 on a fresh save remain pending. |
 
-Development is focused on VFS root-path resolution for the font and level-index resources, followed by graphics presentation and level startup. Physical Vita performance, memory usage and compatibility require hardware testing.
+Current work covers filesystem compatibility, audio worker synchronization, graphics presentation and fresh-save level startup. Physical Vita performance, memory usage and compatibility require hardware testing.
 
 There is no playable release at this stage. See the [build guide](BUILDING.md) for the diagnostic workflow available on the main branch.
