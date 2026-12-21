@@ -7,4 +7,20 @@ artifacts/
 *.velf
 *.self
 *.vpk
+*.ipa
+*.macho
+*.bin
+*.dat
+*.pak
+*.cpk
+*.pfs
+*.edat
+*.sav
+*.save
+*.log
+*.pdb
+*.key
+*.pem
+*.sfo
+ux0/
 
