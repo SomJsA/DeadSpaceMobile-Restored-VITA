@@ -33,12 +33,10 @@ static uint32_t guest_memory_alloc(uint32_t bytes) {
   return result;
 }
 
-static int guest_string_equals(uint32_t address, const char* expected) {
-  for (unsigned i = 0; expected[i] != '\0'; ++i) {
-    if (address + i >= guest_size || guest_memory[address + i] !=
-        (unsigned char)expected[i]) return 0;
-  }
-  return address < guest_size && guest_memory[address + strlen(expected)] == 0;
+static int guest_string_equals(uint32_t address, const char *expected) {
+  size_t length = strlen(expected);
+  return address < guest_size && length < guest_size - address &&
+         memcmp(guest_memory + address, expected, length + 1u) == 0;
 }
 
 static uint32_t guest_string_length(uint32_t address) {
@@ -858,9 +856,12 @@ int main(void) {
       } else if (strcmp(binding->name, "_strdup") == 0) {
         uint32_t source = frame.regs[0];
         uint32_t length = guest_string_length(source);
-        uint32_t copy = guest_memory_alloc(length + 1u);
-        if (copy != 0 && source < guest_size && length <= guest_size - source)
-          memcpy(guest_memory + copy, guest_memory + source, length + 1u);
+        uint32_t copy = 0;
+        if (source < guest_size && length < guest_size - source &&
+            guest_memory[source + length] == '\0') {
+          copy = guest_memory_alloc(length + 1u);
+          if (copy != 0) memcpy(guest_memory + copy, guest_memory + source, length + 1u);
+        }
         frame.regs[0] = copy;
         guest_set_pc(&frame, frame.regs[14]);
       } else if (strcmp(binding->name, "_strcmp") == 0) {
