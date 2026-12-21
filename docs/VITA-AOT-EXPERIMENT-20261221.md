@@ -106,3 +106,12 @@ KVC nil 规则、`sharedApplication`、设备/屏幕/通知中心、窗口控制
 这些运行仍然是 AOT/宿主边界实验。它们证明真实来宾指令和导入路径继续执行，
 没有证明游戏已经渲染画面、读取游戏资源、接受输入、播放音频或进入第一章。
 
+
+
+## 延续运行记录
+
+后续运行采用外部硬链接对象缓存和有界 Vita3K 状态目录，未把 IPA、来宾资源或存档复制进仓库。宿主已修正 Objective-C IMP 的 Thumb 模式恢复、EASTL 分配器哈希表节点、Foundation 路径与文件元数据选择子，并把 `load/save` 作为宿主对象操作处理。
+
+最新可复现实验使用 VPK `F:\VitaSDK-install\dsmr-aot-vpk-20261226-nodefix141\dsmr-aot-probe.vpk`，SHA-256 为 `c85419455cc30a3caf4034b6b5e479d5a628b2371f781f4b79dbc5c7592fb6cb`，状态目录为 `F:\VitaSDK-install\dsmr-vita3k-state-aot-nodefix141`。运行执行 56,619 次分派后停在实验性 SjLj 旁路后的 `0x00589900`，原因是 `DS_AOT_MISSING_PC`。旁路只用于确认空异常帧的影响，不能作为正式运行时修复。Objective-C 尾部经过 `save`、EA 配置对象和 `stringWithFormat:`。该批次仍报告 `gl=0`、`audio=0`、`file=0`，没有真实画面或第一章证据。
+
+VitaSDK 的 `vita-elf-create` 曾在包含 `save` 新 AOT 分片的 ELF 上崩溃。当前实验用宿主 `load/save` HLE 绕过该封装器缺陷，保留上一批可封装的 AOT 对象。

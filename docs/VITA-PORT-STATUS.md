@@ -55,6 +55,21 @@ dyld bind 结果，建立外部符号桩表，并提供最小 Objective-C/UIKit 
 来宾栈内容仍未被完整恢复。探针中的对象、返回地址和哈希表修复只用于恢复真实
 调用链，不能冒充 UIKit 或游戏实现完成。
 
+## 2026-12-21 延续运行证据
+
+后续有界运行已经修正 Objective-C IMP 的 Thumb 模式恢复、分配器哈希表节点、
+Foundation 路径与文件元数据选择子，并把 `load/save` 作为宿主对象操作处理。
+最新可复现状态目录为 `F:\VitaSDK-install\dsmr-vita3k-state-aot-nodefix141`，
+VPK SHA-256 为 `c85419455cc30a3caf4034b6b5e479d5a628b2371f781f4b79dbc5c7592fb6cb`。
+有界运行执行 56,619 次分派，实验性 SjLj 旁路后的停点为 `0x00589900`，故障编码为
+`DS_AOT_MISSING_PC`。旁路只用于确认空异常帧的影响，不能作为正式运行时修复。
+Objective-C 尾部已经经过 `save`、EA 配置对象和 `stringWithFormat:`。统计仍为
+`gl=0`、`audio=0`、`file=0`，因此尚未取得真实资源读取、画面、音频、输入或第一章证据。
+
+这些增量对象、VPK 和状态目录均在仓库外。访客内存文件使用硬链接复用，不能把
+目录的逻辑大小相加当作实际磁盘占用。最新代码改动仍集中在
+`vita/vita_aot_probe.c`，尚未提交，原因是当前停点仍未达到 P3 验收。
+
 ## 阶段目标和验收
 
 ### P0 交接与可复现性
