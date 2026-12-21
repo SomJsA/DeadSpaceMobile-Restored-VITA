@@ -27,6 +27,24 @@ python -B vita\build_probe.py --sdk $env:VITASDK --output (Join-Path $work 'prob
 
 The probe checks the toolchain and packages a minimal Vita executable. It does not require any game input. The VPK contains `eboot.bin` and `sce_sys/param.sfo`.
 
+### Graphics smoke test
+
+Install a vitaGL build with Vita3K support and its dependencies into VitaSDK. The test uses a locally provisioned `libshacccg.suprx`. In a separate copy of your Vita3K configuration template, set `backend-renderer: OpenGL`, `disable-surface-sync: false`, and `async-pipeline-compilation: false`.
+
+```powershell
+$graphicsConfig = Read-Host 'Vita3K configuration with surface synchronization enabled'
+$shaderCompiler = Read-Host 'Path to your local libshacccg.suprx'
+$graphicsBuild = Join-Path $work 'graphics-build'
+$graphicsState = Join-Path $work 'graphics-state'
+python -B vita\build_probe.py --sdk $env:VITASDK --graphics --output $graphicsBuild
+python -B vita\run_vita3k.py --vita3k $vita3k --vpk (Join-Path $graphicsBuild 'dsmr-gl-smoke.vpk') `
+  --state $graphicsState --config-template $graphicsConfig --timeout 25 `
+  --seed-file "ur0/data/libshacccg.suprx=$shaderCompiler"
+Get-Content (Join-Path $graphicsState 'ux0/data/dsmr-gl-smoke.txt')
+```
+
+The sample passes when its report starts with `pass=1 pixels_ok=1 gl_error=0x0000` and `run-report.json` reports no timeout or remaining processes. The sample checks the clear color at nine points, the textured triangle at the center and the unchanged background at the other eight points. These checks use synthetic pixels and require no guest image or game resources.
+
 ## Experimental game startup
 
 Use your own supported iOS 1.3.34 ARMv7 game input. The input verifier checks its executable, bundle and architecture before translation. The supported Mach-O has bundle ID `com.ea.deadspace.bv`, size 18,428,848 bytes and executable SHA-256 `4732db2574300a5407b783c72e0caa6002e961441379cbb86ef5780fa06d36f0`. Generated files must stay in the external work directory. The following example builds a bounded startup probe from the current development source.

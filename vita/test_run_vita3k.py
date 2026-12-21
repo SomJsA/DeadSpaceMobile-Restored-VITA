@@ -14,8 +14,8 @@ import psutil
 import run_aot_tier
 from aot_budget import TICK_COUNTER_START
 
-from run_vita3k import (GUEST_RELATIVE, REPORT_RELATIVE, copy_resources, make_state,
-                       parse_report, run_emulator, seed_files)
+from run_vita3k import (GUEST_RELATIVE, REPORT_RELATIVE, SHADER_COMPILER_RELATIVE,
+                       copy_resources, make_state, parse_report, run_emulator, seed_files)
 
 
 class RunnerStateTests(unittest.TestCase):
@@ -49,6 +49,20 @@ class RunnerStateTests(unittest.TestCase):
             report = Path(temporary) / "aot-probe.txt"
             report.touch()
             self.assertEqual(parse_report(report), {"present": False})
+
+    def test_shader_compiler_is_the_only_allowed_ur0_seed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "module.suprx"
+            source.write_bytes(b"fixture")
+            state = root / "state"
+            seed_files(state, [f"{SHADER_COMPILER_RELATIVE}={source}"])
+            copied = state / SHADER_COMPILER_RELATIVE
+            self.assertEqual(copied.read_bytes(), b"fixture")
+            copied.write_bytes(b"changed")
+            self.assertEqual(source.read_bytes(), b"fixture")
+            with self.assertRaises(ValueError):
+                seed_files(state, [f"ur0/data/other.suprx={source}"])
 
     def test_resource_cache_is_copied_and_cannot_seed_mutable_data(self):
         with tempfile.TemporaryDirectory() as temporary:

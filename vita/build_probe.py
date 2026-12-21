@@ -47,7 +47,7 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build(sdk: Path, output: Path) -> dict[str, object]:
+def build(sdk: Path, output: Path, *, graphics: bool = False) -> dict[str, object]:
     sdk = sdk.resolve()
     output = output.resolve()
     if not sdk.is_dir():
@@ -61,23 +61,35 @@ def build(sdk: Path, output: Path) -> dict[str, object]:
     include = ["-I", str(sdk / "arm-vita-eabi" / "include")]
     common = [compiler, "-std=c11", "-O2", "-Wall", "-Wextra", "-Wpedantic",
               "-DDSMR_VITA_SDK=1", *FLAGS, *include]
-    object_file = objects / "vita_main.o"
-    execute([*common, "-c", str(ROOT / "vita_main.c"), "-o", str(object_file)])
-    linker = compiler
-    elf = output / "dsmr-vita-probe.elf"
-    execute([linker, *FLAGS, "-Wl,-q", "-o", str(elf), str(object_file),
-             "-lSceProcessmgr_stub"])
+    source = ROOT / ("gl_smoke.c" if graphics else "vita_main.c")
+    stem = "dsmr-gl-smoke" if graphics else "dsmr-vita-probe"
+    title_id = "DMRGL0001" if graphics else "DSMOBILE1"
+    title = "Vita Graphics Smoke Test" if graphics else "Dead Space Mobile Restored Vita Probe"
+    libraries = ["-lSceProcessmgr_stub"]
+    if graphics:
+        libraries = [
+            "-lvitaGL", "-lvitashark", "-lmathneon", "-lSceGxm_stub",
+            "-lSceShaccCgExt", "-lSceShaccCg_stub", "-lSceDisplay_stub",
+            "-lSceSysmodule_stub", "-lSceAppMgr_stub", "-lSceCommonDialog_stub",
+            "-lSceKernelThreadMgr_stub", "-lSceLibKernel_stub", "-lSceProcessmgr_stub",
+            "-lSceIofilemgr_stub", "-lSceKernelDmacMgr_stub", "-ltaihen_stub",
+            "-lstdc++", "-lm",
+        ]
+    object_file = objects / (source.stem + ".o")
+    execute([*common, "-c", str(source), "-o", str(object_file)])
+    elf = output / (stem + ".elf")
+    execute([compiler, *FLAGS, "-Wl,-q", "-o", str(elf), str(object_file), *libraries])
     elf_create = tool(sdk, "vita-elf-create", "vita-create-self")
     fself = tool(sdk, "vita-make-fself")
     mksfo = tool(sdk, "vita-mksfoex")
-    velf = output / "dsmr-vita-probe.velf"
-    self_file = output / "dsmr-vita-probe.self"
+    velf = output / (stem + ".velf")
+    self_file = output / (stem + ".self")
     execute([elf_create, str(elf), str(velf)])
     execute([fself, "-s", "-c", str(velf), str(self_file)])
     param = output / "sce_sys" / "param.sfo"
     param.parent.mkdir()
-    execute([mksfo, "-s", "TITLE_ID=DSMOBILE1", "Dead Space Mobile Restored Vita Probe", str(param)])
-    vpk = output / "dsmr-vita-probe.vpk"
+    execute([mksfo, "-s", f"TITLE_ID={title_id}", title, str(param)])
+    vpk = output / (stem + ".vpk")
     package(self_file, param, vpk)
     with zipfile.ZipFile(vpk) as archive:
         entries = sorted(archive.namelist())
@@ -105,9 +117,11 @@ def main() -> int:
                         default=Path(os.environ["VITASDK"]) if os.environ.get("VITASDK") else None,
                         required=not bool(os.environ.get("VITASDK")))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--graphics", action="store_true",
+                        help="build the standalone vitaGL clear and textured-draw smoke test")
     args = parser.parse_args()
     try:
-        print(json.dumps(build(args.sdk, args.output), ensure_ascii=False, indent=2))
+        print(json.dumps(build(args.sdk, args.output, graphics=args.graphics), ensure_ascii=False, indent=2))
     except (FileExistsError, FileNotFoundError, OSError, RuntimeError, ValueError,
             zipfile.BadZipFile) as exc:
         parser.error(str(exc))

@@ -20,6 +20,7 @@ from windows_job import WindowsJob
 
 GUEST_RELATIVE = Path("ux0/data/DeadSpaceMobileRestored/guest-memory.bin")
 REPORT_RELATIVE = Path("ux0/data/DeadSpaceMobileRestored/aot-probe.txt")
+SHADER_COMPILER_RELATIVE = Path("ur0/data/libshacccg.suprx")
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = (
     "import subprocess, sys\n"
@@ -69,7 +70,8 @@ def seed_files(state: Path, specs: list[str]) -> list[dict[str, object]]:
             raise ValueError(f"expected DEST=SOURCE seed, got {spec!r}")
         relative = Path(destination)
         data_dir = GUEST_RELATIVE.parent
-        if (relative.anchor or data_dir not in relative.parents
+        if (relative.anchor
+                or (data_dir not in relative.parents and relative != SHADER_COMPILER_RELATIVE)
                 or any(part == ".." or ":" in part or part.endswith((" ", "."))
                        or Path(part).is_reserved() for part in relative.parts)
                 or relative in (GUEST_RELATIVE, REPORT_RELATIVE)):
@@ -233,7 +235,8 @@ def main() -> int:
     parser.add_argument("--config-template", type=Path, required=True)
     parser.add_argument("--guest-memory", type=Path)
     parser.add_argument("--seed-file", action="append", default=[], metavar="DEST=SOURCE",
-                        help="copy a file into ux0/data/DeadSpaceMobileRestored in the new state")
+                        help="copy a file under ux0/data/DeadSpaceMobileRestored or the shader compiler "
+                             "at ur0/data/libshacccg.suprx into the new state")
     parser.add_argument("--resource-cache", type=Path, help="copy a prepared published resource directory")
     parser.add_argument("--timeout", type=float, default=25.0)
     args = parser.parse_args()
