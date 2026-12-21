@@ -44,6 +44,25 @@ python -B vita\build_probe.py --sdk $env:VITASDK --output 'F:\VitaSDK-install\de
 The probe never searches for or opens game data. The package verifier accepts
 only `eboot.bin` and `sce_sys/param.sfo` in a VPK.
 
+### Bounded Vita3K runs on Windows
+
+With `psutil` installed, pass the Vita3K executable, a local config template
+containing `pref-path`, and a fresh state directory outside the repository.
+
+```powershell
+python -B vita\run_vita3k.py --vita3k $vita3k --vpk $vpk --state $runDir `
+  --config-template $config --guest-memory $guestMemory --timeout 30
+```
+
+The runner copies inputs into the isolated state and records the VPK hash,
+the emulator exit code, sampled process-tree memory, and probe counters in
+`run-report.json`. The runner exits with code 2 after a timeout or if process
+cleanup could not be confirmed. Check `exit_code` and `probe` in the report for
+the guest outcome. For a readback run, use a new state directory and pass the
+previously generated save with `--seed-file DEST=SOURCE`. Set `DEST` to its
+relative path under `ux0/data/DeadSpaceMobileRestored`. The report records each
+seed's SHA-256 before launch.
+
 ## Source and data boundary
 
 The port may copy public source code and build scripts needed for the Vita
