@@ -96,6 +96,37 @@ def arm_taken_guard_scratch_fixture(condition=9):
     return image, raw, start, table, targets, default
 
 
+def arm_taken_guard_payload_fixture():
+    """Taken guard with pre-guard saves and interleaved taken payload load/store."""
+    start, table, default = 0x2000, 0x2038, 0x2180
+    offsets = (0x78, 0xA8, 0xD4)
+    targets = tuple(table + offset for offset in offsets)
+    guard = (arm_branch(start + 0x10, start + 0x20) & 0x0FFFFFFF) | (9 << 28)
+    code = words(
+        0xE3510002,                      # CMP r1, #2.
+        0xE58D0028,                      # STR r0, [sp, #0x28] (payload save).
+        0xE3010719,                      # MOVW r0, #0x1907 (does not flag-bound r1).
+        0xE507002C,                      # STR r0, [r7, #-0x2c].
+        guard,                           # BLS to taken setup.
+        0xE517102C, 0xE5071024,          # Default: LDR r1,[r7,-44]; STR r1,[r7,-36].
+        arm_branch(start + 0x1C, default),  # Default B.
+        0xE28F3010,                      # Taken ADR r3, table.
+        0xE1A00101,                      # LSL r0, r1, #2.
+        0xE517202C,                      # Payload LDR r2,[r7,-44] (scheduled before table load).
+        0xE7900003,                      # Table LDR r0,[r0,r3].
+        0xE5072024,                      # Payload STR r2,[r7,-36].
+        0xE080F003,                      # ADD pc,r0,r3.
+        *offsets,
+    )
+    raw = bytearray(code.ljust(0x200, b"\0"))
+    for addr in (*targets, default):
+        raw[addr - start:addr - start + 4] = words(0xE12FFF1E)
+    image = {"executable_sections": [
+        {"name": "__text", "vm_address": start, "file_offset": 0, "size": len(raw)},
+    ], "isa_hints": [], "function_starts": []}
+    return image, raw, start, table, targets, default
+
+
 def arm_conditional_return_fixture():
     start, table = 0x1000, 0x1018
     offsets = (0xAC, 0x64, 0x70, 0x94, 0xA0, 0x4C, 0x58, 0x7C, 0x88, 0xB0, 0x34, 0x34, 0x40)
@@ -761,12 +792,56 @@ class JumpTableRecoveryTests(unittest.TestCase):
     def test_arm_taken_guard_rejects_unbounded_default_and_wrong_register(self):
         for offset, opcode in (
                 (0, 0xE3500002),  # CMP binds a different register.
-                (8, 0xED900A00),  # Not a PC-relative VLDR.
                 (12, 0xE1A00000),  # Out-of-range path falls through into the ADR.
                 (12, arm_branch(0x100C, 0x1014)),  # Out-of-range path jumps past ADR.
         ):
             with self.subTest(offset=offset, opcode=hex(opcode)):
                 image, raw, start, _, _, _ = arm_taken_guard_fixture()
+                raw[offset:offset + 4] = words(opcode)
+                compiler = Compiler(image, raw)
+                compiler.recover([start])
+                self.assertEqual(compiler.table_bytes, [])
+
+    def test_arm_taken_guard_with_payload_saves_recovers_complete_table(self):
+        image, raw, start, table, targets, default = arm_taken_guard_payload_fixture()
+        compiler = Compiler(image, raw)
+        report = compiler.recover([start])
+        translated = {item.pc for page in compiler.instructions.values() for item in page}
+        self.assertTrue({*targets, start + 0x14, start + 0x18, default}.issubset(translated))
+        self.assertTrue(set(range(table, table + 12, 4)).isdisjoint(translated))
+        self.assertEqual(compiler.table_bytes, [(table, table + 12)])
+        self.assertEqual(report["jump_tables"]["arm_tables"], 1)
+        self.assertEqual(report["jump_tables"]["case_count"], len(targets))
+
+    def test_arm_taken_payload_rejects_observed_entries_after_the_dominating_cmp(self):
+        for offset in (0x04, 0x08, 0x0C, 0x10):
+            with self.subTest(observed_root=hex(0x2000 + offset)):
+                image, raw, start, _, _, _ = arm_taken_guard_payload_fixture()
+                bypass = start + offset
+                compiler = Compiler(image, raw)
+                compiler.recover([start], observed=[bypass])
+                self.assertEqual(compiler.table_bytes, [])
+
+    def test_arm_taken_payload_rejects_late_branches_into_the_protected_prefix(self):
+        for offset in (0x04, 0x08, 0x0C):
+            with self.subTest(late_bypass=hex(0x2000 + offset)):
+                image, raw, start, _, targets, _ = arm_taken_guard_payload_fixture()
+                bypass = start + offset
+                raw[targets[0] - start:targets[0] - start + 4] = words(arm_branch(targets[0], bypass))
+                compiler = Compiler(image, raw)
+                with self.assertRaisesRegex(ValueError, "late alternate entry invalidated"):
+                    compiler.recover([start])
+
+    def test_arm_taken_guard_rejects_payload_saves_that_clobber_table_state(self):
+        for offset, opcode in (
+            (0x04, 0xE5840028),  # Pre-guard save uses r4, not the proved SP/R7 frame.
+            (0x08, 0xE3011719),  # MOVW r1 overwrites the bounded index before the guard.
+            (0x28, 0xE517302C),  # Payload LDR r3 overwrites the taken table base.
+            (0x2C, 0xE7900002),  # Table load uses r2 instead of the ADR base r3.
+            (0x30, 0xE5052024),  # Payload STR uses r5 rather than the proved SP/R7 frame.
+        ):
+            with self.subTest(offset=hex(offset), opcode=hex(opcode)):
+                image, raw, start, _, _, _ = arm_taken_guard_payload_fixture()
                 raw[offset:offset + 4] = words(opcode)
                 compiler = Compiler(image, raw)
                 compiler.recover([start])

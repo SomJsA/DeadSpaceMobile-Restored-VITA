@@ -186,9 +186,52 @@ def _arm_table_vector_add(insn):
                     for op in insn.operands))
 
 
-def _arm_scratch_copy(insn):
-    return (insn.mnemonic == "mov" and insn.cc in UNCONDITIONAL
-            and not insn.update_flags and _arm_independent_copy(insn, ()))
+def _arm_taken_scratch_write(insn, table_registers):
+    """Flag-neutral payload work ignored for bounds recovery only.
+
+    Register copies/materialization must target a low register outside the
+    table state.  Payload loads/stores are simple immediate forms with no
+    writeback; a load may not overwrite table state.  All instructions remain
+    in the translated stream and execute with their original semantics.
+    """
+    operands = insn.operands
+    if insn.cc not in UNCONDITIONAL or insn.update_flags or insn.writeback or len(operands) != 2:
+        return False
+    destination = operands[0]
+    if not _plain_register(destination) or not arm.ARM_REG_R0 <= destination.reg <= arm.ARM_REG_R12:
+        return False
+    if insn.id == arm.ARM_INS_MOV and insn.mnemonic == "mov":
+        return destination.reg not in table_registers and _plain_register(operands[1])
+    if insn.id == arm.ARM_INS_MOV and insn.mnemonic == "movw":
+        return destination.reg not in table_registers and operands[1].type == arm.ARM_OP_IMM
+    memory = operands[1]
+    if memory.type != arm.ARM_OP_MEM or memory.subtracted or memory.mem.index != arm.ARM_REG_INVALID:
+        return False
+    if not (arm.ARM_REG_R0 <= memory.mem.base <= arm.ARM_REG_R12 or memory.mem.base == arm.ARM_REG_SP):
+        return False
+    if insn.id == arm.ARM_INS_STR:
+        # Only the confirmed stack/frame-pointer payload saves are ignored.
+        return memory.mem.base in (arm.ARM_REG_SP, arm.ARM_REG_R7)
+    return insn.id == arm.ARM_INS_LDR and destination.reg not in table_registers
+
+
+def _arm_taken_prefix_scratch_write(insn, index_register):
+    """Payload saves between the CMP and taken guard; never change flags or index."""
+    operands = insn.operands
+    if insn.cc not in UNCONDITIONAL or insn.update_flags or insn.writeback or len(operands) != 2:
+        return False
+    if insn.id == arm.ARM_INS_STR:
+        memory = operands[1]
+        return (memory.type == arm.ARM_OP_MEM and not memory.subtracted
+                and memory.mem.index == arm.ARM_REG_INVALID
+                and memory.mem.base in (arm.ARM_REG_SP, arm.ARM_REG_R7))
+    destination = operands[0]
+    if not _plain_register(destination) or not arm.ARM_REG_R0 <= destination.reg <= arm.ARM_REG_R12:
+        return False
+    if destination.reg == index_register:
+        return False
+    return ((insn.id == arm.ARM_INS_MOV and insn.mnemonic == "movw" and operands[1].type == arm.ARM_OP_IMM)
+            or (insn.id == arm.ARM_INS_MOV and insn.mnemonic == "mov" and _plain_register(operands[1])))
 
 
 def _arm_table_mvn(insn):
@@ -212,27 +255,50 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
     # Capstone can report the MOV id for the encoding spelled MOVW.
     physical_predecessors = predecessors
     scheduled_load = None
-    taken_scratch_moves = ()
+    taken_ignored_count = 0
+    taken_payload_ops = ()
+    taken_prefix = ()
     if taken_guard:
         if len(predecessors) < 7:
             return _gap("arm_offset_taken_guard_shape")
-        compare, guard, literal, default_branch, *taken_setup = predecessors
-        taken_setup_entry = predecessors[4].address
-        taken_scratch_moves = tuple(op for op in taken_setup if _arm_scratch_copy(op))
-        required_setup = tuple(op for op in taken_setup if not _arm_scratch_copy(op))
-        if len(required_setup) != 3 or len(taken_scratch_moves) > 3:
+        compare = predecessors[0]
+        if compare.id != arm.ARM_INS_CMP:
             return _gap("arm_offset_taken_guard_shape")
-        address, scale, load = required_setup
-        if (guard.id != arm.ARM_INS_B or len(guard.operands) != 1
-                or guard.operands[0].type != arm.ARM_OP_IMM
-                or guard.operands[0].imm != taken_setup_entry
-                or literal.id != arm.ARM_INS_VLDR or literal.cc not in UNCONDITIONAL
-                or len(literal.operands) != 2 or literal.operands[1].type != arm.ARM_OP_MEM
-                or literal.operands[1].mem.base != arm.ARM_REG_PC
-                or default_branch.id != arm.ARM_INS_B or default_branch.cc not in UNCONDITIONAL
+        taken_guard_index = next((i for i, op in enumerate(predecessors[1:], 1)
+                                  if op.id == arm.ARM_INS_B and op.cc in (arm.ARM_CC_LS, arm.ARM_CC_LO)), None)
+        if taken_guard_index is None or taken_guard_index > ARM_OFFSET_PREDECESSORS:
+            return _gap("arm_offset_taken_guard_shape")
+        guard = predecessors[taken_guard_index]
+        if len(guard.operands) != 1 or guard.operands[0].type != arm.ARM_OP_IMM:
+            return _gap("arm_offset_taken_guard_shape")
+        taken_setup_entry = guard.operands[0].imm & 0xffffffff
+        taken_setup_index = next((i for i in range(taken_guard_index + 1, len(predecessors))
+                                  if predecessors[i].address == taken_setup_entry), None)
+        if taken_setup_index is None or taken_setup_index - taken_guard_index not in (3, 4):
+            return _gap("arm_offset_taken_guard_shape")
+        default_branch = predecessors[taken_setup_index - 1]
+        if (default_branch.id != arm.ARM_INS_B or default_branch.cc not in UNCONDITIONAL
                 or len(default_branch.operands) != 1 or default_branch.operands[0].type != arm.ARM_OP_IMM
-                or (address.id, scale.id, load.id) != (arm.ARM_INS_ADD, arm.ARM_INS_LSL, arm.ARM_INS_LDR)):
+                or not all(op.cc in UNCONDITIONAL and not op.update_flags
+                           and arm.ARM_REG_PC not in op.regs_access()[1]
+                           for op in predecessors[taken_guard_index + 1:taken_setup_index - 1])):
             return _gap("arm_offset_taken_guard_shape")
+        taken_setup = predecessors[taken_setup_index:]
+        address = next((op for op in taken_setup if op.id == arm.ARM_INS_ADD), None)
+        scale = next((op for op in taken_setup if op.id == arm.ARM_INS_LSL), None)
+        loads = [i for i, op in enumerate(taken_setup) if op.id == arm.ARM_INS_LDR]
+        if address is None or scale is None or not loads:
+            return _gap("arm_offset_taken_guard_shape")
+        load_index = loads[-1]
+        load = taken_setup[load_index]
+        if not (taken_setup.index(address) < taken_setup.index(scale) < load_index):
+            return _gap("arm_offset_taken_guard_shape")
+        taken_payload_ops = tuple(op for op in taken_setup
+                                  if op is not address and op is not scale and op is not load)
+        if len(taken_payload_ops) > 4:
+            return _gap("arm_offset_taken_guard_shape")
+        taken_ignored_count = len(predecessors) - 7
+        taken_prefix = predecessors[1:taken_guard_index]
         predecessors = (compare, guard, address, scale, load)
     else:
         predecessors = tuple(op for op in predecessors if not _arm_table_vector_add(op))
@@ -278,7 +344,7 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
         return _gap("arm_offset_missing_contiguous_guard")
     chain = [*predecessors[-needed:], insn]
     physical_chain = [op for op in physical_predecessors if op.address >= chain[0].address] + [insn]
-    if (len(physical_chain) - len(chain) > 2 + len(taken_scratch_moves)
+    if (len(physical_chain) - len(chain) > 2 + taken_ignored_count
             or any(item.size != 4 or item.address % 4 for item in physical_chain)
             or not all(_adjacent(a, b) for a, b in zip(physical_chain, physical_chain[1:]))):
         return _gap("arm_offset_missing_contiguous_guard")
@@ -347,7 +413,9 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
     # the ADR/LSL/LDR setup.  They stay in the translated instruction stream;
     # here they are ignored for bounds recovery only if they cannot overwrite
     # any register participating in the table lookup or final ADD PC.
-    if any(copy.operands[0].reg in table_registers for copy in taken_scratch_moves):
+    if any(not _arm_taken_scratch_write(op, table_registers) for op in taken_payload_ops):
+        return _gap("arm_offset_taken_scratch_changes_table_state")
+    if any(not _arm_taken_prefix_scratch_write(op, index) for op in taken_prefix):
         return _gap("arm_offset_taken_scratch_changes_table_state")
     if scheduled_load is not None and scheduled_load.operands[0].reg in table_registers:
         return _gap("arm_offset_load_changes_table_state")

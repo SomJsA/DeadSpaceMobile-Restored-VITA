@@ -288,13 +288,22 @@ class Compiler:
             return []
         setup = prior[0].address
         guard = taken_guards.get(setup)
-        if guard is None or observed_keys.intersection((guard, key, *(p.address for p in prior))):
+        if guard is None:
             return []
-        # The sequential chain stops at the first instruction on the taken edge.
-        # The CMP must dominate the guard as well.
-        compare = self.table_predecessors(guard, decoded, alternate_entries, 1)
+        # The CMP must dominate the guard. Flag-neutral payload saves may run
+        # between them; the table recovery validates those operations.
+        before_guard = self.table_predecessors(guard, decoded, alternate_entries, 8)
+        flag_writers = [index for index, op in enumerate(before_guard) if op.update_flags]
+        compare = before_guard[flag_writers[-1]:] if flag_writers else []
         default_path = [self.decode(pc, False) for pc in range(guard, setup, 4) if pc in decoded]
-        if len(compare) != 1 or len(default_path) != 3 or any(p is None for p in default_path):
+        if len(compare) < 1 or len(default_path) not in (3, 4) or any(p is None for p in default_path):
+            return []
+        # Observed roots after the CMP (including prefix payload saves and the
+        # guard itself) can enter without proving the unsigned bound.  Only the
+        # CMP-containing chain entry is a legitimate observed root.
+        protected_entries = {guard, key, *(p.address for p in prior),
+                             *(p.address for p in compare[1:])}
+        if observed_keys.intersection(protected_entries):
             return []
         return [*compare, *default_path, *prior]
 
@@ -342,10 +351,19 @@ class Compiler:
             self.control["case_count"] += len(table.targets)
             self.control["inline_data_bytes"] += sum(end - start for start, end in table.data_ranges)
             if taken_prior:
-                guard = taken_prior[1].address
-                setup = taken_prior[4].address
-                no_other_entry = {guard, key, *(p.address for p in taken_prior[5:])}
-                guard_proofs.append((setup, guard, no_other_entry, table.data_ranges))
+                guard_index = next(i for i, op in enumerate(taken_prior)
+                                   if i and op.id == a.ARM_INS_B
+                                   and op.cc in (a.ARM_CC_LS, a.ARM_CC_LO))
+                guard = taken_prior[guard_index].address
+                setup_key = taken_prior[guard_index].operands[0].imm & 0xffffffff
+                setup_index = next(i for i, op in enumerate(taken_prior) if op.address == setup_key)
+                # Everything after the dominating CMP is protected except the
+                # taken setup itself (already an alternate by construction).
+                # This includes CMP-to-guard payload saves and the fallthrough
+                # default path, so a later edge cannot bypass the CMP proof.
+                no_other_entry = {guard, key, *(op.address for index, op in enumerate(taken_prior)
+                                               if index and index != setup_index)}
+                guard_proofs.append((setup_key, guard, no_other_entry, table.data_ranges))
             elif table.guarded_fallthrough is not None:
                 guard_proofs.append((None, guard, no_other_entry, table.data_ranges))
             for target in table.case_entries or table.targets:
@@ -444,7 +462,7 @@ class Compiler:
                 if target != next_linear:
                     if target in alternate_entries:
                         taken_guards.pop(target, None)
-                    elif (limit is None and not thumb and target == next_linear + 8
+                    elif (limit is None and not thumb and target in (next_linear + 8, next_linear + 12)
                           and instruction.id == a.ARM_INS_B
                           and instruction.cc in (a.ARM_CC_LS, a.ARM_CC_LO)):
                         taken_guards[target] = key
