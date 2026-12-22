@@ -186,11 +186,23 @@ def _arm_table_mvn(insn):
     return insn.id == arm.ARM_INS_MVN and bytes(insn.bytes) == b"\x00\x00\xe0\xe3"
 
 
+def _arm_simple_load(insn):
+    operands = insn.operands
+    return (insn.id == arm.ARM_INS_LDR and insn.cc in UNCONDITIONAL
+            and not insn.writeback and not insn.update_flags and len(operands) == 2
+            and _plain_register(operands[0])
+            and arm.ARM_REG_R0 <= operands[0].reg <= arm.ARM_REG_R12
+            and operands[1].type == arm.ARM_OP_MEM
+            and arm.ARM_REG_R0 <= operands[1].mem.base <= arm.ARM_REG_R12
+            and operands[1].mem.index == arm.ARM_REG_INVALID)
+
+
 def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_guard=False):
     # The address and scale can be scheduled in either order. An observed
     # ADD, LSL, MOV schedule also permits an immediate move to a scratch register.
     # Capstone can report the MOV id for the encoding spelled MOVW.
     physical_predecessors = predecessors
+    scheduled_load = None
     if taken_guard:
         if len(predecessors) != 7:
             return _gap("arm_offset_taken_guard_shape")
@@ -208,6 +220,13 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
         predecessors = (compare, guard, address, scale, load)
     else:
         predecessors = tuple(op for op in predecessors if not _arm_table_vector_add(op))
+        if (len(predecessors) >= 6 and _arm_simple_load(predecessors[-4])
+                and tuple(op.id for op in predecessors[-3:]) == (
+                    arm.ARM_INS_ADD, arm.ARM_INS_LSL, arm.ARM_INS_LDR)):
+            # A payload load can precede ADR on the guard's fallthrough.
+            # It still executes and must leave the table registers intact.
+            scheduled_load = predecessors[-4]
+            predecessors = predecessors[:-4] + predecessors[-3:]
     interleaved = (len(predecessors) >= ARM_OFFSET_PREDECESSORS
                    and predecessors[-6].mnemonic == "movw"
                    and tuple(op.id for op in predecessors[-5:-1]) == (
@@ -309,6 +328,8 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
     if return_scratch and index == arm.ARM_REG_R0:
         return _gap("arm_offset_move_changes_table_state")
     table_registers = {base, scaled, index, offset}
+    if scheduled_load is not None and scheduled_load.operands[0].reg in table_registers:
+        return _gap("arm_offset_load_changes_table_state")
     if interleaved and not _arm_independent_address(low, high, rebase, table_registers):
         return _gap("arm_offset_interleaved_address_changes_table_state")
     if any(not _arm_independent_copy(copy, table_registers) for copy in independent_copies):
@@ -359,7 +380,7 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
                     for i in range(0, len(data), 4))
     if any(not valid_case(target) for target in targets):
         return _gap("arm_offset_target_inside_table_or_outside_code")
-    protected_from = guard.address if conditional_return or scratch_mvn else None
+    protected_from = guard.address if (conditional_return or scratch_mvn or scheduled_load is not None) else None
     if return_scratch:
         # Entering the MVN directly would bypass the CMP even though it
         # leaves its flags untouched.

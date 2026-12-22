@@ -198,6 +198,22 @@ def arm_offset_fixture(move=True, inclusive=True, offsets=(0x34, 0x50, 0x64, 0x7
     return start, bytes(result), table, targets, default
 
 
+def arm_scheduled_load_fixture(load=0xE5900008):
+    start, table, default = 0x1000, 0x101C, 0x1060
+    targets = (0x1030, 0x1038, 0x1044, 0x1054)
+    guard = (arm_branch(start + 4, default) & 0x0FFFFFFF) | 0x80000000
+    code = words(0xE3510003, guard, load,               # CMP; BHI; LDR r0, [r0, #8]
+                 0xE28F2008, 0xE1A01101, 0xE7911002, 0xE081F002,
+                 *(target - table for target in targets))
+    raw = bytearray(code.ljust(0x80, b"\0"))
+    for target in (*targets, default):
+        raw[target - start:target - start + 4] = words(0xE12FFF1E)
+    image = {"executable_sections": [
+        {"name": "__text", "vm_address": start, "file_offset": 0, "size": len(raw)},
+    ], "isa_hints": [], "function_starts": []}
+    return image, raw, start, table, targets
+
+
 def arm_scaled_first_fixture(move=True, scale_first=True):
     start, default = 0x1000, 0x1070
     guard = (arm_branch(start + 4, default) & 0x0FFFFFFF) | 0x80000000
@@ -830,6 +846,29 @@ class JumpTableRecoveryTests(unittest.TestCase):
         translated = {op.pc for page in compiler.instructions.values() for op in page}
         self.assertTrue({start + 4, *targets}.issubset(translated))
         self.assertTrue(set(range(table, table + 12, 4)).isdisjoint(translated))
+
+    def test_arm_table_retains_the_scheduled_payload_load(self):
+        image, raw, start, table, targets = arm_scheduled_load_fixture()
+        compiler = Compiler(image, raw)
+        compiler.recover([start])
+        translated = {op.pc: op for page in compiler.instructions.values() for op in page}
+        self.assertTrue(set(targets).issubset(translated))
+        self.assertIn("aot_read(b, addr, 4,", "\n".join(translated[start + 8].statements))
+        self.assertEqual(compiler.table_bytes, [(table, table + len(targets) * 4)])
+
+    def test_arm_scheduled_load_rejects_register_clobbers_and_alternate_entries(self):
+        for load in (0xE5901008, 0xE5902008, 0xE5B00008, 0x15900008):
+            with self.subTest(load=hex(load)):
+                image, raw, start, _, _ = arm_scheduled_load_fixture(load)
+                compiler = Compiler(image, raw)
+                compiler.recover([start])
+                self.assertEqual(compiler.table_bytes, [])
+        image, raw, start, _, _ = arm_scheduled_load_fixture()
+        for bypass in (start + 4, start + 8, start + 12, start + 24):
+            with self.subTest(bypass=hex(bypass)):
+                compiler = Compiler(image, raw)
+                compiler.recover([start, bypass])
+                self.assertEqual(compiler.table_bytes, [])
 
     def test_store_between_arm_compare_and_guard_rejects_predication_and_writeback(self):
         for store in (0x15802218, 0xE5A12218, 0xE4802004, 0xE1B01002, 0xE7802003):
