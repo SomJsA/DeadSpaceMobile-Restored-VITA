@@ -13,7 +13,7 @@ The main branch contains the ARMv7 AOT pipeline, an early startup probe, a valid
 | Audio | The FMOD worker reached its mixer callback. PCM output and audible playback remain unverified. |
 | Playability | A usable main menu, input and starting Chapter 1 on a fresh save remain pending. |
 
-An experimental replay identified a loop that repeatedly deactivated and reactivated the application after a failed lock acquisition. With an experimental lock implementation, a later replay reached the game renderer, bound its framebuffer and successfully uploaded one guest texture. A subsequent recovery test also preserved the lock owner across emulator processes. The current runtime stops before drawing or presenting a game frame. Player interaction remains unverified.
+An experimental replay identified a loop that repeatedly deactivated and reactivated the application after a failed lock acquisition. A recovery test later preserved the lock owner across emulator processes. With the experimental lock and graphics implementations enabled, the game renderer bound its framebuffer, uploaded one guest texture and forwarded matrix operations to vitaGL. The guest continued into its UI image drawing routine and stopped at an untranslated resource-cache function before it issued a GPU draw or presented a frame. Player interaction remains unverified.
 
 Current work covers AOT coverage, graphics presentation, audio worker synchronization and fresh-save level startup. Physical Vita performance, memory usage and compatibility require hardware testing.
 
