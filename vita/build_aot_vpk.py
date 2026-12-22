@@ -10,6 +10,7 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import zipfile
 
@@ -108,7 +109,20 @@ def build(sdk: Path, objects_dir: Path, output: Path,
              "-lSceProcessmgr_stub", "-lm"])
         velf = staging / "dsmr-aot-probe.velf"
         self_file = staging / "dsmr-aot-probe.self"
-        run([tool(sdk, "vita-elf-create"), str(elf), str(velf)])
+        try:
+            run([tool(sdk, "vita-elf-create"), str(elf), str(velf)])
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            if vpk_only:
+                failed_link = output / "failed-link"
+                try:
+                    failed_link.mkdir()
+                    elf.rename(failed_link / elf.name)
+                    if velf.is_file():
+                        velf.rename(failed_link / velf.name)
+                    (failed_link / "failure.txt").write_text(str(exc) + "\n", encoding="utf-8")
+                except OSError as preservation_error:
+                    print(f"Could not preserve all link diagnostics: {preservation_error}", file=sys.stderr)
+            raise
         run([tool(sdk, "vita-make-fself"), "-s", "-c", str(velf), str(self_file)])
         param = staging / "sce_sys" / "param.sfo"
         param.parent.mkdir()
@@ -154,7 +168,7 @@ def main() -> int:
                         help="optional instruction counter limit for a focused diagnostic")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--vpk-only", action="store_true",
-                        help="retain only the VPK and build report")
+                        help="retain only the VPK and build report on success")
     parser.add_argument("--trace-pc-ring", action="store_true",
                         help="record the last 65536 guest dispatch entries")
     args = parser.parse_args()
@@ -163,7 +177,7 @@ def main() -> int:
                                args.diagnostic_skip_hash, args.call_budget, args.tick_budget,
                                vpk_only=args.vpk_only, trace_pc_ring=args.trace_pc_ring),
                          ensure_ascii=False, indent=2))
-    except (FileExistsError, FileNotFoundError, OSError, RuntimeError, ValueError,
+    except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError,
             zipfile.BadZipFile) as exc:
         parser.error(str(exc))
     return 0

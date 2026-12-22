@@ -89,7 +89,7 @@ Both tiers report guest ticks consumed using the AOT instruction counter. The bu
 
 The runner stages independent input copies and contains the emulator process tree in a Windows Job Object. `run-report.json` records the package hash, exit code, process and cleanup times, memory samples, probe counters and budget exhaustion. Exit code 2 flags timeout or unconfirmed cleanup. For the guest outcome, inspect `exit_code` and `probe` in the report. These diagnostic limits do not model real Vita performance.
 
-Add `--vpk-only` to `run_aot_tier.py` or `build_aot_vpk.py` for repeated runs. The build directory keeps the VPK and `build-report.json`. The option frees temporary packaging files after the build. Omit it when you need the ELF or other intermediates for debugging.
+Add `--vpk-only` to `run_aot_tier.py` or `build_aot_vpk.py` for repeated runs. A successful build keeps the VPK and `build-report.json`. If `vita-elf-create` fails, the build keeps the linked ELF, any partial VELF and the error in `failed-link/`. Omit `--vpk-only` when you need the other intermediates for debugging.
 
 Add `--trace-pc-ring` to either builder to save up to 65,536 recent guest dispatch entries when the probe exits. The local `aot-pc-ring.txt` lists the dispatch number and the guest PC, LR and CPSR in hexadecimal, ordered oldest first. The trace records dispatch boundaries. A single dispatch can execute several guest instructions. A host timeout can stop the probe before it writes the trace.
 
