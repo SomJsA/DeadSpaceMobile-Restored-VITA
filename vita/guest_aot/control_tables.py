@@ -13,6 +13,10 @@ UNCONDITIONAL = (arm.ARM_CC_INVALID, arm.ARM_CC_AL)
 ARM_OFFSET_PREDECESSORS = 8
 THUMB_GUARD_SEARCH = 11  # CMP, BHI/BHS and up to nine setup instructions.
 THUMB_SETUP_MOVES = {"mov", "movs", "movw", "movt"}
+ARM_CONDITIONAL_RETURN_HI = (
+    b"\x80\x80\xbd\x88",  # POPHI {r7, pc}
+    b"\x1e\xff\x2f\x81",  # BXHI LR
+)
 
 
 @dataclass(frozen=True)
@@ -299,13 +303,12 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
     else:
         address, *scratch_move, scale = setup
     conditions = (arm.ARM_CC_LS, arm.ARM_CC_LO) if taken_guard else (arm.ARM_CC_HI, arm.ARM_CC_HS)
-    # The shipped A32 sequence returns immediately on HI. Accept only the
-    # exact stack POP encoding, immediately after CMP and before ADR / LSL.
-    # The remaining path therefore has neither the POP's memory access nor
-    # its writeback, and the same unsigned upper bound as BHI.
+    # These A32 sequences return immediately on HI, between CMP and ADR / LSL.
+    # Accept only the verified POP and BX LR encodings. The remaining path
+    # does not execute the return and has the same unsigned upper bound as BHI.
     conditional_return = (not taken_guard and not stores_before_guard
                           and len(physical_chain) == len(chain) and len(setup) == 2
-                          and not scale_first and bytes(guard.bytes) == b"\x80\x80\xbd\x88")
+                          and not scale_first and bytes(guard.bytes) in ARM_CONDITIONAL_RETURN_HI)
     if not conditional_return and (
             guard.id != arm.ARM_INS_B or guard.cc not in conditions
             or len(guard.operands) != 1 or guard.operands[0].type != arm.ARM_OP_IMM):

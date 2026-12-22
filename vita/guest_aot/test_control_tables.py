@@ -132,6 +132,24 @@ def arm_conditional_return_mvn_fixture():
     return image, raw, start, table, targets
 
 
+def arm_conditional_bx_return_fixture():
+    start, table = 0x1000, 0x1018
+    offsets = (0x20, 0x20, 0x28, 0x30, 0x38, 0x40, 0x40, 0x40)
+    targets = tuple(table + offset for offset in offsets)
+    code = words(
+        0xE3510007, 0x812FFF1E,  # CMP r1,#7; BXHI LR.
+        0xE28F0008, 0xE1A01101, 0xE7911000, 0xE081F000,  # ADR r0/LSL r1/LDR r1/ADD PC.
+        *offsets,
+    )
+    raw = bytearray(code.ljust(0x100, b"\0"))
+    for target in targets:
+        raw[target - start:target - start + 4] = words(0xE12FFF1E)
+    image = {"executable_sections": [
+        {"name": "__text", "vm_address": start, "file_offset": 0, "size": len(raw)},
+    ], "isa_hints": [], "function_starts": []}
+    return image, raw, start, table, targets
+
+
 def thumb_fixture(halfword=False, condition=8, default=0x102A, offsets=(4, 7, 4)):
     start = 0x1002 if halfword else 0x1000
     index = 1
@@ -785,6 +803,28 @@ class JumpTableRecoveryTests(unittest.TestCase):
         self.assertEqual(instructions[start + 4], before[start + 4])
         self.assertEqual(instructions[table - 4], before[table - 4])
         self.assertEqual(baseline.table_bytes, [])
+
+    def test_arm_conditional_bxhi_return_bounds_eight_way_byte_pixel_table(self):
+        image, raw, start, table, targets = arm_conditional_bx_return_fixture()
+        prior = decode(raw[:table - start], start)
+        result = recover_jump_table(
+            prior[-1], prior[:-1], read_bytes=lambda addr, count: raw[addr - start:addr - start + count],
+            is_executable=lambda addr, size: 0 <= addr - start <= len(raw) - size)
+        self.assertIsNone(result.unresolved)
+        self.assertEqual(result.targets, targets)
+        self.assertEqual(result.guarded_fallthrough, start + 4)
+        compiler = Compiler(image, raw)
+        report = compiler.recover([start])
+        translated = {op.pc for page in compiler.instructions.values() for op in page}
+        self.assertTrue(set(targets).issubset(translated))
+        self.assertTrue(set(range(table, table + 32, 4)).isdisjoint(translated))
+        self.assertEqual(compiler.table_bytes, [(table, table + 32)])
+        self.assertEqual(report["jump_tables"]["arm_tables"], 1)
+        self.assertEqual(report["jump_tables"]["case_count"], 8)
+        for wrong in (0x912FFF1E, 0x812FFF13):  # BXLS LR or BXHI r3: not the proved return form.
+            broken = bytearray(raw)
+            broken[4:8] = words(wrong)
+            self.assertEqual(Compiler(image, broken).recover([start])["jump_tables"].get("arm_tables", 0), 0)
 
     def test_arm_conditional_return_rejects_other_pop_or_flag_and_index_shapes(self):
         for position, opcode in (
