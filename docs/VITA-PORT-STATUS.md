@@ -29,7 +29,7 @@ An experimental TrueType rasterizer and glyph-atlas placement correction then pr
 
 An input diagnostic invoked the game's `updateTouch:` method and populated a touch record with the view coordinates (160, 240). A later opt-in diagnostic delivered touch-begin and touch-end calls. Both returned and the startup prompt continued to render. Progress through the prompt, physical/controller input and menu navigation remain unverified.
 
-A separate cold-start audio trace recorded the original game's AudioUnit registration, including its 24 kHz, 16-bit, two-channel PCM stream format. The registered guest render callback returned successfully for a 512-frame buffer. All 2,048 captured bytes were zero. A subsequent call-trace audit found a callback-return error that re-entered the AudioUnit start call with an invalid instance. Work to correct that return path and verify continuous audio rendering is under way.
+A separate cold-start audio trace recorded the original game's AudioUnit registration, including its 24 kHz, 16-bit, two-channel PCM stream format. The registered guest render callback returned successfully for a 512-frame buffer. All 2,048 captured bytes were zero. A subsequent call-trace audit found a callback-return error that re-entered the AudioUnit start call with an invalid instance. After correcting the return address, a replay from the same checkpoint completed 12 million dispatches in 61.562 seconds, with no repeated start or audio shutdown calls, 1,105 display swaps and a new checkpoint. Continuous mixing and nonzero PCM remain unverified.
 
 Current work covers AOT coverage, graphics presentation, audio worker synchronization and fresh-save level startup. Physical Vita performance, memory usage and compatibility require hardware testing.
 
