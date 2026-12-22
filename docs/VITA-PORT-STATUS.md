@@ -19,6 +19,8 @@ A separate run from the original executable image completed all 649 static initi
 
 An experimental checkpoint format restored both game textures in a fresh Vita3K process. A later run encountered an allocation failure in the startup path. Two consecutive runs with a prototype guest allocator continued from that point and each completed 12 million dispatches in under 58 seconds, with 1,039 swaps and zero reported graphics backend errors per run. The last sampled frames showed the same 12×5 mark. The checkpoint and allocator changes remain under review.
 
+In a new cold run with the prototype allocator, the virtual filesystem recovered its resource mounts after its address checks were extended to cover the new heap. The game opened the bundled font, level index and localization data. Startup completed 12 million dispatches in 49.578 seconds and wrote an experimental checkpoint. A fresh Vita3K process resumed that checkpoint and spent another 12 million dispatches constructing resource objects. A third run reached an untranslated guest function before the first draw on this cold-start path.
+
 Current work covers AOT coverage, graphics presentation, audio worker synchronization and fresh-save level startup. Physical Vita performance, memory usage and compatibility require hardware testing.
 
 There is no playable release at this stage. See the [build guide](BUILDING.md) for the diagnostic workflow available on the main branch.
