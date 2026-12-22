@@ -31,6 +31,15 @@ static uint64_t dsmr_double_bits(double value) {
   return bits;
 }
 
+static uint32_t guest_signed_quotient(uint32_t dividend, uint32_t divisor) {
+  if (divisor == 0u) return 0u;
+  const uint32_t dividend_magnitude = (dividend >> 31) ? 0u - dividend : dividend;
+  const uint32_t divisor_magnitude = (divisor >> 31) ? 0u - divisor : divisor;
+  const uint32_t quotient = dividend_magnitude / divisor_magnitude;
+  /* Use register-width arithmetic even for the INT32_MIN / -1 overflow. */
+  return ((dividend ^ divisor) >> 31) ? 0u - quotient : quotient;
+}
+
 #ifndef DSMR_CALL_BUDGET
 #define DSMR_CALL_BUDGET 7000000u
 #endif
@@ -1012,6 +1021,9 @@ int main(void) {
         uint32_t value = 2;
         if (guard < guest_size && guard + 4 <= guest_size)
           memcpy(guest_memory + guard, &value, sizeof(value));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "___divsi3") == 0) {
+        frame.regs[0] = guest_signed_quotient(frame.regs[0], frame.regs[1]);
         guest_set_pc(&frame, frame.regs[14]);
       } else if (strcmp(binding->name, "___umodsi3") == 0) {
         frame.regs[0] = frame.regs[1] == 0 ? 0 : frame.regs[0] % frame.regs[1];
