@@ -11,16 +11,18 @@ runtime targeting `arm-vita-eabi` and initial testing through Vita3K.
 **Work in progress. No playable Vita release is available.** The main branch
 contains the build pipeline, an early startup probe, and a bounded Vita3K
 test runner. Development experiments have reached game initialization,
-save serialization and localized string loading. See
+save serialization, localized string loading and a readable startup prompt. See
 [development status](docs/VITA-PORT-STATUS.md) for the tested boundaries.
 
 ### Latest visible Vita3K frame
 
-![Experimental Vita3K display frame showing a small bright mark near the center of a dark screen](docs/images/vita3k-latest-frame.png)
+![Vita3K display frame showing the game's headphones prompt rotated sideways](docs/images/vita3k-latest-frame.png)
 
-Captured at display swap 1,000 during an experimental startup checkpoint
-replay. The bright mark covers 12 × 5 pixels. A recognizable game scene,
-a usable menu and fresh-save entry into Chapter 1 are still pending.
+The game now renders its headphones prompt. The capture is from display swap
+512 during an experimental startup checkpoint replay. [View the rotated
+preview](docs/images/vita3k-latest-frame-portrait.png) to read the text in its
+intended orientation. Native screen orientation, menu navigation and fresh-save
+entry into Chapter 1 still require work.
 
 ## Building and testing
 
