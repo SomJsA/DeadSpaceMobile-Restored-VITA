@@ -107,7 +107,7 @@ static uint32_t ui_application_object = 0;
 static uint32_t guest_memory_alloc(uint32_t bytes) {
   if (bytes == 0) bytes = 1;
   uint32_t aligned = (bytes + 7u) & ~7u;
-  if (aligned < bytes || guest_heap > guest_size - aligned) return 0;
+  if (aligned < bytes || aligned > guest_size - guest_heap) return 0;
   uint32_t result = guest_heap;
   guest_heap += aligned;
   memset(guest_memory + result, 0, aligned);
@@ -912,8 +912,10 @@ int main(void) {
         frame.regs[0] = guest_memory_alloc(frame.regs[0]);
         guest_set_pc(&frame, frame.regs[14]);
       } else if (strcmp(binding->name, "_calloc") == 0) {
-        uint32_t total = frame.regs[0] * frame.regs[1];
-        frame.regs[0] = total < frame.regs[0] ? 0 : guest_memory_alloc(total);
+        const uint32_t count = frame.regs[0];
+        const uint64_t total = (uint64_t)count * frame.regs[1];
+        frame.regs[0] = total > UINT32_MAX || total < count
+            ? 0 : guest_memory_alloc((uint32_t)total);
         guest_set_pc(&frame, frame.regs[14]);
       } else if (strcmp(binding->name, "_memset") == 0) {
         uint32_t dst = frame.regs[0];
