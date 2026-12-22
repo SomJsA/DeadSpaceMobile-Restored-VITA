@@ -3,6 +3,33 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
+
+/* Darwin ARMv7 calls pass the floating-point bits in core registers. */
+static float dsmr_bits_float(uint32_t bits) {
+  float value;
+  memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
+static uint32_t dsmr_float_bits(float value) {
+  uint32_t bits;
+  memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
+static double dsmr_bits_double(uint32_t low, uint32_t high) {
+  uint64_t bits = (uint64_t)low | ((uint64_t)high << 32);
+  double value;
+  memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
+static uint64_t dsmr_double_bits(double value) {
+  uint64_t bits;
+  memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
 
 #ifndef DSMR_CALL_BUDGET
 #define DSMR_CALL_BUDGET 7000000u
@@ -988,6 +1015,63 @@ int main(void) {
         guest_set_pc(&frame, frame.regs[14]);
       } else if (strcmp(binding->name, "___umodsi3") == 0) {
         frame.regs[0] = frame.regs[1] == 0 ? 0 : frame.regs[0] % frame.regs[1];
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_sinf") == 0) {
+        frame.regs[0] = dsmr_float_bits(sinf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_cosf") == 0) {
+        frame.regs[0] = dsmr_float_bits(cosf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_tanf") == 0) {
+        frame.regs[0] = dsmr_float_bits(tanf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_asinf") == 0) {
+        frame.regs[0] = dsmr_float_bits(asinf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_acosf") == 0) {
+        frame.regs[0] = dsmr_float_bits(acosf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_atanf") == 0) {
+        frame.regs[0] = dsmr_float_bits(atanf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_atan2f") == 0) {
+        frame.regs[0] = dsmr_float_bits(atan2f(dsmr_bits_float(frame.regs[0]), dsmr_bits_float(frame.regs[1])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_sqrtf") == 0) {
+        frame.regs[0] = dsmr_float_bits(sqrtf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_floorf") == 0) {
+        frame.regs[0] = dsmr_float_bits(floorf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_ceilf") == 0) {
+        frame.regs[0] = dsmr_float_bits(ceilf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_roundf") == 0) {
+        frame.regs[0] = dsmr_float_bits(roundf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_fabsf") == 0) {
+        frame.regs[0] = dsmr_float_bits(fabsf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_fmodf") == 0) {
+        frame.regs[0] = dsmr_float_bits(fmodf(dsmr_bits_float(frame.regs[0]), dsmr_bits_float(frame.regs[1])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_powf") == 0) {
+        frame.regs[0] = dsmr_float_bits(powf(dsmr_bits_float(frame.regs[0]), dsmr_bits_float(frame.regs[1])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_expf") == 0) {
+        frame.regs[0] = dsmr_float_bits(expf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_logf") == 0) {
+        frame.regs[0] = dsmr_float_bits(logf(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_log10f") == 0) {
+        frame.regs[0] = dsmr_float_bits(log10f(dsmr_bits_float(frame.regs[0])));
+        guest_set_pc(&frame, frame.regs[14]);
+      } else if (strcmp(binding->name, "_fmod") == 0) {
+        double result = fmod(dsmr_bits_double(frame.regs[0], frame.regs[1]), dsmr_bits_double(frame.regs[2], frame.regs[3]));
+        uint64_t bits = dsmr_double_bits(result);
+        frame.regs[0] = (uint32_t)bits;
+        frame.regs[1] = (uint32_t)(bits >> 32);
         guest_set_pc(&frame, frame.regs[14]);
       } else if (strcmp(binding->name, "_UIApplicationMain") == 0) {
         if (app_delegate_object == 0)
