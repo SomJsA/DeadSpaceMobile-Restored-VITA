@@ -49,6 +49,7 @@ build-report.json
 run-report.json
 aot-probe.txt
 aot-calls.txt
+aot-pc-ring.txt
 aot-lifecycle.txt
 dsmr-gl-smoke.txt
 aot-watch*.txt

@@ -25,6 +25,8 @@ def main() -> int:
     parser.add_argument("--build-output", type=Path, required=True)
     parser.add_argument("--vpk-only", action="store_true",
                         help="retain only the VPK and build report in the build directory")
+    parser.add_argument("--trace-pc-ring", action="store_true",
+                        help="record the last 65536 guest dispatch entries")
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--config-template", type=Path, required=True)
     parser.add_argument("--guest-memory", type=Path, required=True)
@@ -39,7 +41,8 @@ def main() -> int:
     try:
         with redirect_stdout(sys.stderr):
             built = build(args.sdk, args.objects, args.build_output, args.bindings,
-                          call_budget=budget["calls"], vpk_only=args.vpk_only)
+                          call_budget=budget["calls"], vpk_only=args.vpk_only,
+                          trace_pc_ring=args.trace_pc_ring)
         args.vpk = Path(built["vpk"])
         args.timeout = budget["timeout"]
         report = run(args)

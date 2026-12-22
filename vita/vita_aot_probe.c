@@ -17,6 +17,51 @@
 #include <psp2/io/stat.h>
 #endif
 
+#if defined(DSMR_VITA_SDK) && defined(DSMR_TRACE_PC_RING)
+enum { PC_RING_CAPACITY = 65536, PC_RING_LINE_BYTES = 40 };
+typedef struct {
+  unsigned dispatch;
+  uint32_t pc, lr, cpsr;
+} PcRingEntry;
+
+static PcRingEntry pc_ring[PC_RING_CAPACITY];
+static unsigned pc_ring_next, pc_ring_count;
+
+static void write_pc_ring(void) {
+  int fd = sceIoOpen("ux0:data/DeadSpaceMobileRestored/aot-pc-ring.txt",
+                    SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0600);
+  if (fd < 0) return;
+
+  char batch[4096];
+  unsigned oldest = pc_ring_count == PC_RING_CAPACITY ? pc_ring_next : 0u;
+  unsigned index = 0;
+  while (index < pc_ring_count) {
+    size_t used = 0;
+    while (index < pc_ring_count && sizeof(batch) - used >= PC_RING_LINE_BYTES) {
+      const PcRingEntry *entry = &pc_ring[(oldest + index) % PC_RING_CAPACITY];
+      int length = snprintf(batch + used, PC_RING_LINE_BYTES, "%u %08x %08x %08x\n",
+                            entry->dispatch, (unsigned)entry->pc,
+                            (unsigned)entry->lr, (unsigned)entry->cpsr);
+      if (length <= 0 || length >= PC_RING_LINE_BYTES) {
+        sceIoClose(fd);
+        return;
+      }
+      used += (size_t)length;
+      ++index;
+    }
+    for (size_t written = 0; written < used;) {
+      SceSSize count = sceIoWrite(fd, batch + written, (SceSize)(used - written));
+      if (count <= 0) {
+        sceIoClose(fd);
+        return;
+      }
+      written += (size_t)count;
+    }
+  }
+  sceIoClose(fd);
+}
+#endif
+
 static unsigned char guest_memory[32 * 1024 * 1024];
 static uint32_t guest_size = sizeof(guest_memory);
 static uint32_t guest_heap = 0x01e00000u;
@@ -328,6 +373,11 @@ int main(void) {
   uint32_t recent_pc[32] = {0};
   uint32_t recent_status[32] = {0};
   while (calls < DSMR_CALL_BUDGET && frame.ticks_left != 0 && status == DS_AOT_CONTINUE) {
+#if defined(DSMR_VITA_SDK) && defined(DSMR_TRACE_PC_RING)
+    pc_ring[pc_ring_next] = (PcRingEntry){calls, frame.regs[15], frame.regs[14], frame.cpsr};
+    pc_ring_next = (pc_ring_next + 1u) % PC_RING_CAPACITY;
+    if (pc_ring_count < PC_RING_CAPACITY) ++pc_ring_count;
+#endif
     if (calls < 64) trace_pc[calls] = frame.regs[15];
     recent_pc[calls % 32u] = frame.regs[15];
     if (frame.regs[15] == 0x00385454u) ++pc_385454_hits;
@@ -1140,6 +1190,9 @@ int main(void) {
       sceIoClose(fd);
     }
   }
+#ifdef DSMR_TRACE_PC_RING
+  write_pc_ring();
+#endif
   sceKernelExitProcess(status == DS_AOT_MISSING_PC ? 1 : 0);
 #endif
   return status == DS_AOT_MISSING_PC ? 1 : 0;

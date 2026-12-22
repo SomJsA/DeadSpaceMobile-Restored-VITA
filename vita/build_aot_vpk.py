@@ -48,7 +48,7 @@ def build(sdk: Path, objects_dir: Path, output: Path,
           bindings: Path | None = None,
           diagnostic_skip_hash: bool = False,
           call_budget: int = DAILY["calls"], tick_budget: int | None = None, *,
-          vpk_only: bool = False) -> dict[str, object]:
+          vpk_only: bool = False, trace_pc_ring: bool = False) -> dict[str, object]:
     if not 0 < call_budget <= 0xffffffff:
         raise ValueError("dispatch budget must be a positive 32-bit integer")
     if tick_budget is not None and not 0 < tick_budget <= TICK_COUNTER_START:
@@ -80,6 +80,8 @@ def build(sdk: Path, objects_dir: Path, output: Path,
     probe_defines.extend([f"-DDSMR_CALL_BUDGET={call_budget}u", f"-DDSMR_TICK_BUDGET={tick_counter_start}ULL"])
     if diagnostic_skip_hash:
         probe_defines.append("-DDSMR_DIAGNOSTIC_SKIP_HASH=1")
+    if trace_pc_ring:
+        probe_defines.append("-DDSMR_TRACE_PC_RING=1")
     if bindings is not None:
         bindings = bindings.resolve()
         if bindings.suffix != ".c" or not bindings.is_file():
@@ -125,6 +127,7 @@ def build(sdk: Path, objects_dir: Path, output: Path,
         "coverage_sha256": manifest.get("coverage_sha256"),
         "bindings": str(bindings) if bindings is not None else None,
         "diagnostic_skip_hash": diagnostic_skip_hash,
+        "trace_pc_ring": trace_pc_ring,
         "call_budget": call_budget,
         "tick_budget": tick_budget,
         "tick_counter_start": tick_counter_start,
@@ -152,11 +155,13 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--vpk-only", action="store_true",
                         help="retain only the VPK and build report")
+    parser.add_argument("--trace-pc-ring", action="store_true",
+                        help="record the last 65536 guest dispatch entries")
     args = parser.parse_args()
     try:
         print(json.dumps(build(args.sdk, args.objects, args.output, args.bindings,
                                args.diagnostic_skip_hash, args.call_budget, args.tick_budget,
-                               vpk_only=args.vpk_only),
+                               vpk_only=args.vpk_only, trace_pc_ring=args.trace_pc_ring),
                          ensure_ascii=False, indent=2))
     except (FileExistsError, FileNotFoundError, OSError, RuntimeError, ValueError,
             zipfile.BadZipFile) as exc:
