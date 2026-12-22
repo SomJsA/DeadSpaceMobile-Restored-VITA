@@ -13,7 +13,7 @@ The main branch contains the ARMv7 AOT pipeline, an early startup probe, a valid
 | Audio | The FMOD worker reached its mixer callback. PCM output and audible playback remain unverified. |
 | Playability | A usable main menu, input and starting Chapter 1 on a fresh save remain pending. |
 
-An experimental checkpoint restored guest execution and rebuilt the complete framebuffer. The resumed guest ran for about 5.54 million dispatches, passed difficulty-layer initialization and stopped at an untranslated handler in the game-world loading layer. No game drawing, screen presentation or player interaction was observed during that replay.
+An experimental checkpoint restored guest execution and rebuilt the complete framebuffer. The latest replay ran about 8.25 million dispatches in 32 seconds. It passed the platform pause handler and reached the achievement logic before stopping at an untranslated entry. Game drawing, screen presentation and player interaction remain unverified.
 
 Current work covers AOT coverage, graphics presentation, audio worker synchronization and fresh-save level startup. Physical Vita performance, memory usage and compatibility require hardware testing.
 
