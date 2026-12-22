@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
 import os
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 import zipfile
 
 from package_vpk import package
@@ -45,7 +47,8 @@ def digest(path: Path) -> str:
 def build(sdk: Path, objects_dir: Path, output: Path,
           bindings: Path | None = None,
           diagnostic_skip_hash: bool = False,
-          call_budget: int = DAILY["calls"], tick_budget: int | None = None) -> dict[str, object]:
+          call_budget: int = DAILY["calls"], tick_budget: int | None = None, *,
+          vpk_only: bool = False) -> dict[str, object]:
     if not 0 < call_budget <= 0xffffffff:
         raise ValueError("dispatch budget must be a positive 32-bit integer")
     if tick_budget is not None and not 0 < tick_budget <= TICK_COUNTER_START:
@@ -71,44 +74,45 @@ def build(sdk: Path, objects_dir: Path, output: Path,
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"output directory is not empty: {output}")
     output.mkdir(parents=True, exist_ok=True)
-    probe_object = output / "vita_aot_probe.o"
     compiler = tool(sdk, "arm-vita-eabi-gcc")
     include = ["-I", str(ROOT / "guest_aot"), "-I", str(sdk / "arm-vita-eabi" / "include")]
     probe_defines = ["-DDSMR_VITA_SDK=1"]
     probe_defines.extend([f"-DDSMR_CALL_BUDGET={call_budget}u", f"-DDSMR_TICK_BUDGET={tick_counter_start}ULL"])
     if diagnostic_skip_hash:
         probe_defines.append("-DDSMR_DIAGNOSTIC_SKIP_HASH=1")
-    run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", *FLAGS,
-         *probe_defines, *include, "-c", str(ROOT / "vita_aot_probe.c"),
-         "-o", str(probe_object)])
-    binding_object = None
     if bindings is not None:
         bindings = bindings.resolve()
         if bindings.suffix != ".c" or not bindings.is_file():
             raise FileNotFoundError(f"binding source not found: {bindings}")
-        binding_object = output / "guest_bindings.o"
-        run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", *FLAGS,
-             *probe_defines, *include, "-I", str(ROOT), "-c",
-             str(bindings), "-o", str(binding_object)])
-    elf = output / "dsmr-aot-probe.elf"
-    link_objects = [str(probe_object)]
-    if binding_object is not None:
-        link_objects.append(str(binding_object))
-    link_objects.extend(str(path) for path in object_paths)
-    run([compiler, *FLAGS, "-Wl,-q", "-o", str(elf), *link_objects,
-         "-lSceProcessmgr_stub", "-lm"])
-    elf_create = tool(sdk, "vita-elf-create")
-    fself = tool(sdk, "vita-make-fself")
-    mksfo = tool(sdk, "vita-mksfoex")
-    velf = output / "dsmr-aot-probe.velf"
-    self_file = output / "dsmr-aot-probe.self"
-    run([elf_create, str(elf), str(velf)])
-    run([fself, "-s", "-c", str(velf), str(self_file)])
-    param = output / "sce_sys" / "param.sfo"
-    param.parent.mkdir()
-    run([mksfo, "-s", "TITLE_ID=DSMRAOT1", "Dead Space Mobile Restored AOT Probe", str(param)])
     vpk = output / "dsmr-aot-probe.vpk"
-    package(self_file, param, vpk)
+    # Keep temporary link outputs on the same volume as the requested build.
+    with (TemporaryDirectory(dir=output, prefix="link-") if vpk_only
+          else nullcontext(output)) as staging:
+        staging = Path(staging)
+        probe_object = staging / "vita_aot_probe.o"
+        run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", *FLAGS,
+             *probe_defines, *include, "-c", str(ROOT / "vita_aot_probe.c"),
+             "-o", str(probe_object)])
+        link_objects = [str(probe_object)]
+        if bindings is not None:
+            binding_object = staging / "guest_bindings.o"
+            run([compiler, "-std=c11", "-O2", "-Wall", "-Wextra", *FLAGS,
+                 *probe_defines, *include, "-I", str(ROOT), "-c",
+                 str(bindings), "-o", str(binding_object)])
+            link_objects.append(str(binding_object))
+        link_objects.extend(str(path) for path in object_paths)
+        elf = staging / "dsmr-aot-probe.elf"
+        run([compiler, *FLAGS, "-Wl,-q", "-o", str(elf), *link_objects,
+             "-lSceProcessmgr_stub", "-lm"])
+        velf = staging / "dsmr-aot-probe.velf"
+        self_file = staging / "dsmr-aot-probe.self"
+        run([tool(sdk, "vita-elf-create"), str(elf), str(velf)])
+        run([tool(sdk, "vita-make-fself"), "-s", "-c", str(velf), str(self_file)])
+        param = staging / "sce_sys" / "param.sfo"
+        param.parent.mkdir()
+        run([tool(sdk, "vita-mksfoex"), "-s", "TITLE_ID=DSMRAOT1",
+             "Dead Space Mobile Restored AOT Probe", str(param)])
+        package(self_file, param, vpk)
     with zipfile.ZipFile(vpk) as archive:
         entries = sorted(archive.namelist())
     if entries != ["eboot.bin", "sce_sys/param.sfo"]:
@@ -146,10 +150,13 @@ def main() -> int:
     parser.add_argument("--tick-budget", type=int,
                         help="optional instruction counter limit for a focused diagnostic")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--vpk-only", action="store_true",
+                        help="retain only the VPK and build report")
     args = parser.parse_args()
     try:
         print(json.dumps(build(args.sdk, args.objects, args.output, args.bindings,
-                               args.diagnostic_skip_hash, args.call_budget, args.tick_budget),
+                               args.diagnostic_skip_hash, args.call_budget, args.tick_budget,
+                               vpk_only=args.vpk_only),
                          ensure_ascii=False, indent=2))
     except (FileExistsError, FileNotFoundError, OSError, RuntimeError, ValueError,
             zipfile.BadZipFile) as exc:

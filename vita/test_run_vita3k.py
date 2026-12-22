@@ -91,6 +91,9 @@ class TierBudgetTests(unittest.TestCase):
                         "--objects", temporary, "--build-output", temporary,
                         "--state", temporary, "--config-template", temporary,
                         "--guest-memory", temporary, "--vita3k", temporary]
+                vpk_only = tier == "daily"
+                if vpk_only:
+                    args.append("--vpk-only")
                 probe = {"status": 0, "calls": calls, "ticks": TICK_COUNTER_START - 15_000_001}
                 report = {"probe": probe, "timed_out": False, "leftover_processes": []}
                 built = {"vpk": str(state / "test.vpk"), "tick_budget": None,
@@ -100,7 +103,7 @@ class TierBudgetTests(unittest.TestCase):
                       patch.object(run_aot_tier, "run", return_value=report) as run,
                       redirect_stdout(StringIO())):
                     self.assertEqual(run_aot_tier.main(), 0)
-                self.assertEqual(build.call_args.kwargs, {"call_budget": calls})
+                self.assertEqual(build.call_args.kwargs, {"call_budget": calls, "vpk_only": vpk_only})
                 self.assertEqual(run.call_args.args[0].timeout, seconds)
                 saved = json.loads((state / "run-report.json").read_text(encoding="utf-8"))
                 self.assertIsNone(saved["budget_ticks"])
