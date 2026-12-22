@@ -16,13 +16,15 @@ save serialization, localized string loading and a readable startup prompt. See
 
 ### Latest visible Vita3K frame
 
-![Vita3K display frame showing the game's headphones prompt rotated sideways](docs/images/vita3k-latest-frame.png)
+![Vita3K display frame showing the game's sideways headphones text](docs/images/vita3k-latest-frame.png)
 
-The game now renders its headphones prompt. The capture is from display swap
-512 during an experimental startup checkpoint replay. [View the rotated
-preview](docs/images/vita3k-latest-frame-portrait.png) to read the text in its
-intended orientation. Native screen orientation, menu navigation and fresh-save
-entry into Chapter 1 still require work.
+The current Vita3K capture contains the headphones text from display swap 512,
+but it is rotated and does not yet contain the character or the headphones
+panel. The mobile game's clean-save reference is a horizontal frame with the
+armored character on the left and the headphones prompt on the right. [View the
+rotated Vita preview](docs/images/vita3k-latest-frame-portrait.png) for the
+captured text. Native orientation, the missing image draw chain, menu navigation
+and fresh-save entry into Chapter 1 still require work.
 
 ## Building and testing
 
