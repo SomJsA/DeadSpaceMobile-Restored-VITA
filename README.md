@@ -14,6 +14,14 @@ test runner. Development experiments have reached game initialization,
 save serialization and localized string loading. See
 [development status](docs/VITA-PORT-STATUS.md) for the tested boundaries.
 
+### Latest visible Vita3K frame
+
+![Experimental Vita3K display frame showing a small bright mark near the center of a dark screen](docs/images/vita3k-latest-frame.png)
+
+Captured at display swap 1,000 during an experimental startup checkpoint
+replay. The bright mark covers 12 × 5 pixels. A recognizable game scene,
+a usable menu and fresh-save entry into Chapter 1 are still pending.
+
 ## Building and testing
 
 Install [VitaSDK](https://vitasdk.org/), Python 3.10 or later, CMake and a host

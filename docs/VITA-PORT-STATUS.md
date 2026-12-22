@@ -21,6 +21,8 @@ An experimental checkpoint format restored both game textures in a fresh Vita3K 
 
 In a new cold run with the prototype allocator, the virtual filesystem recovered its resource mounts after its address checks were extended to cover the new heap. The game opened the bundled font, level index and localization data. Startup completed 12 million dispatches in 49.578 seconds and wrote an experimental checkpoint. A fresh Vita3K process resumed that checkpoint and spent another 12 million dispatches constructing resource objects. A third run reached an untranslated guest function before the first draw on this cold-start path.
 
+Additional AOT entries advanced this cold-start continuation into audio resource initialization. The latest verified continuation stopped at another untranslated function after 5,267,394 dispatches in 25.921 seconds, before any texture uploads, draws or display swaps. The frame on the repository home page is from the earlier checkpoint replay. Its 1,000th display swap matched the guest framebuffer pixel for pixel, with 60 nonblack pixels in the same 12 × 5 region.
+
 Current work covers AOT coverage, graphics presentation, audio worker synchronization and fresh-save level startup. Physical Vita performance, memory usage and compatibility require hardware testing.
 
 There is no playable release at this stage. See the [build guide](BUILDING.md) for the diagnostic workflow available on the main branch.
