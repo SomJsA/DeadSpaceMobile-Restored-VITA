@@ -69,6 +69,33 @@ def arm_taken_guard_fixture(condition=9):
     return image, raw, start, table, targets, default
 
 
+def arm_taken_guard_scratch_fixture(condition=9):
+    """Taken guard with argument-saving MOVs around ADR/LSL/LDR, as in GetY."""
+    start, table, default = 0x1000, 0x102C, 0x1070
+    targets = (0x1038, 0x1044, 0x1050)
+    bound = len(targets) - (condition == 9)
+    guard = (arm_branch(start + 4, start + 16) & 0x0FFFFFFF) | (condition << 28)
+    code = words(
+        0xE3510000 | bound, guard,       # CMP r1; BLS/BLO to setup.
+        0xED9F0A10, arm_branch(start + 12, default),  # Default: VLDR; B.
+        0xE1A05002,                      # MOV r5, r2 (scratch save before base).
+        0xE28F2010,                      # ADR r2, table (PC=0x101c, +0x10).
+        0xE1A01101,                      # LSL r1, r1, #2.
+        0xE1A04003,                      # MOV r4, r3 (scratch).
+        0xE7911002,                      # LDR r1, [r1, r2].
+        0xE1A06001,                      # MOV r6, r1 (scratch save after load).
+        0xE081F002,                      # ADD pc, r1, r2.
+        *(target - table for target in targets),
+    )
+    raw = bytearray(code.ljust(0x100, b"\0"))
+    for addr in (*targets, default):
+        raw[addr - start:addr - start + 4] = words(0xE12FFF1E)  # BX LR.
+    image = {"executable_sections": [
+        {"name": "__text", "vm_address": start, "file_offset": 0, "size": len(raw)},
+    ], "isa_hints": [], "function_starts": []}
+    return image, raw, start, table, targets, default
+
+
 def arm_conditional_return_fixture():
     start, table = 0x1000, 0x1018
     offsets = (0xAC, 0x64, 0x70, 0x94, 0xA0, 0x4C, 0x58, 0x7C, 0x88, 0xB0, 0x34, 0x34, 0x40)
@@ -678,6 +705,39 @@ class JumpTableRecoveryTests(unittest.TestCase):
                 compiler.recover([start, branch])
                 translated = {item.pc for page in compiler.instructions.values() for item in page}
                 self.assertTrue(set(targets).isdisjoint(translated))
+                self.assertEqual(compiler.table_bytes, [])
+
+    def test_arm_taken_guard_ignores_only_non_table_scratch_copies(self):
+        for condition in (9, 3):
+            with self.subTest(condition=condition):
+                image, raw, start, table, targets, default = arm_taken_guard_scratch_fixture(condition)
+                prior = decode(raw[:table - start], start)
+                result = recover_jump_table(
+                    prior[-1], prior[:-1], taken_arm_guard=True,
+                    read_bytes=lambda addr, count: raw[addr - start:addr - start + count],
+                    is_executable=lambda addr, size: 0 <= addr - start <= len(raw) - size,
+                )
+                self.assertIsNone(result.unresolved)
+                self.assertEqual((result.targets, result.default_target), (targets, default))
+                compiler = Compiler(image, raw)
+                compiler.recover([start])
+                translated = {item.pc for page in compiler.instructions.values() for item in page}
+                self.assertTrue({*targets, start + 8, start + 12, default}.issubset(translated))
+                self.assertTrue(set(range(table, table + 12, 4)).isdisjoint(translated))
+                self.assertEqual(compiler.table_bytes, [(table, table + 12)])
+
+    def test_arm_taken_guard_rejects_scratch_copy_that_clobbers_table_state(self):
+        for replacement in (
+            0xE1A02005,  # MOV r2, r5 overwrites the table base.
+            0xE1A01002,  # MOV r1, r2 overwrites the index/scaled register.
+            0x11A05002,  # Conditional NE MOV does not describe the taken path.
+            0xE1B05002,  # MOVS updates flags after the bound was proved.
+        ):
+            with self.subTest(opcode=hex(replacement)):
+                image, raw, start, _, _, _ = arm_taken_guard_scratch_fixture()
+                raw[0x10:0x14] = words(replacement)
+                compiler = Compiler(image, raw)
+                compiler.recover([start])
                 self.assertEqual(compiler.table_bytes, [])
 
     def test_arm_taken_guard_rejects_unbounded_default_and_wrong_register(self):

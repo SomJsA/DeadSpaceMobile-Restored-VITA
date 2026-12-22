@@ -182,6 +182,11 @@ def _arm_table_vector_add(insn):
                     for op in insn.operands))
 
 
+def _arm_scratch_copy(insn):
+    return (insn.mnemonic == "mov" and insn.cc in UNCONDITIONAL
+            and not insn.update_flags and _arm_independent_copy(insn, ()))
+
+
 def _arm_table_mvn(insn):
     return insn.id == arm.ARM_INS_MVN and bytes(insn.bytes) == b"\x00\x00\xe0\xe3"
 
@@ -203,13 +208,20 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
     # Capstone can report the MOV id for the encoding spelled MOVW.
     physical_predecessors = predecessors
     scheduled_load = None
+    taken_scratch_moves = ()
     if taken_guard:
-        if len(predecessors) != 7:
+        if len(predecessors) < 7:
             return _gap("arm_offset_taken_guard_shape")
-        compare, guard, literal, default_branch, address, scale, load = predecessors
+        compare, guard, literal, default_branch, *taken_setup = predecessors
+        taken_setup_entry = predecessors[4].address
+        taken_scratch_moves = tuple(op for op in taken_setup if _arm_scratch_copy(op))
+        required_setup = tuple(op for op in taken_setup if not _arm_scratch_copy(op))
+        if len(required_setup) != 3 or len(taken_scratch_moves) > 3:
+            return _gap("arm_offset_taken_guard_shape")
+        address, scale, load = required_setup
         if (guard.id != arm.ARM_INS_B or len(guard.operands) != 1
                 or guard.operands[0].type != arm.ARM_OP_IMM
-                or guard.operands[0].imm != address.address
+                or guard.operands[0].imm != taken_setup_entry
                 or literal.id != arm.ARM_INS_VLDR or literal.cc not in UNCONDITIONAL
                 or len(literal.operands) != 2 or literal.operands[1].type != arm.ARM_OP_MEM
                 or literal.operands[1].mem.base != arm.ARM_REG_PC
@@ -262,7 +274,7 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
         return _gap("arm_offset_missing_contiguous_guard")
     chain = [*predecessors[-needed:], insn]
     physical_chain = [op for op in physical_predecessors if op.address >= chain[0].address] + [insn]
-    if (len(physical_chain) - len(chain) > 2
+    if (len(physical_chain) - len(chain) > 2 + len(taken_scratch_moves)
             or any(item.size != 4 or item.address % 4 for item in physical_chain)
             or not all(_adjacent(a, b) for a, b in zip(physical_chain, physical_chain[1:]))):
         return _gap("arm_offset_missing_contiguous_guard")
@@ -328,6 +340,12 @@ def _arm_offset_targets(insn, predecessors, read_bytes, is_executable, *, taken_
     if return_scratch and index == arm.ARM_REG_R0:
         return _gap("arm_offset_move_changes_table_state")
     table_registers = {base, scaled, index, offset}
+    # In a taken-guard path, plain MOVs may save unrelated arguments around
+    # the ADR/LSL/LDR setup.  They stay in the translated instruction stream;
+    # here they are ignored for bounds recovery only if they cannot overwrite
+    # any register participating in the table lookup or final ADD PC.
+    if any(copy.operands[0].reg in table_registers for copy in taken_scratch_moves):
+        return _gap("arm_offset_taken_scratch_changes_table_state")
     if scheduled_load is not None and scheduled_load.operands[0].reg in table_registers:
         return _gap("arm_offset_load_changes_table_state")
     if interleaved and not _arm_independent_address(low, high, rebase, table_registers):

@@ -284,13 +284,13 @@ class Compiler:
 
     def taken_arm_table_predecessors(self, key, prior, decoded, alternate_entries,
                                      taken_guards, observed_keys):
-        if len(prior) != 3:
+        if len(prior) < 3:
             return []
         setup = prior[0].address
         guard = taken_guards.get(setup)
         if guard is None or observed_keys.intersection((guard, key, *(p.address for p in prior))):
             return []
-        # The sequential chain stops at the ADR entered from the taken edge.
+        # The sequential chain stops at the first instruction on the taken edge.
         # The CMP must dominate the guard as well.
         compare = self.table_predecessors(guard, decoded, alternate_entries, 1)
         default_path = [self.decode(pc, False) for pc in range(guard, setup, 4) if pc in decoded]
