@@ -14,6 +14,8 @@ test runner. Development experiments have reached game initialization,
 save serialization, localized string loading and a readable startup prompt. See
 [development status](docs/VITA-PORT-STATUS.md) for the tested boundaries.
 
+The original touchHLE-based runtime imposes too much load on the PS Vita for playable performance. I’m switching to a lower-overhead approach and estimate about one month of development.
+
 ### Latest visible Vita3K frame
 
 ![Vita3K display frame showing the game's sideways headphones text](docs/images/vita3k-latest-frame.png)
