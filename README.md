@@ -2,9 +2,20 @@
 
 An unofficial experimental PlayStation Vita compatibility port of
 [Dead Space Mobile: Restored](https://github.com/SomJsA/DeadSpaceMobile-Restored).
-The project uses the ARMv7 ahead-of-time (AOT) translation pipeline from
+The earlier Vita prototype uses the ARMv7 ahead-of-time (AOT) translation pipeline from
 [DeadSpaceLegacy-iOS](https://github.com/SomJsA/DeadSpaceLegacy-iOS), with a VitaSDK
 runtime targeting `arm-vita-eabi` and initial testing through Vita3K.
+
+## C99 rewrite update
+
+IvaYar’s independent New 3DS port inspired a ground-up **C99 engine rewrite**.
+I’m building a shared engine core for PlayStation Vita and New Nintendo 3DS,
+with a native backend for each handheld. [IvaYar’s 3DS project](https://github.com/IvaYar/dead-space-3ds-port)
+
+Please give me about a month for the next progress update. The screenshot shows
+an early New Nintendo 3DS hardware test of the rewrite. [Original r/3DSPorts post](https://www.reddit.com/r/3DSPorts/comments/1ysg7ap/it_runs_on_the_3dsas_for_how_well_it_performs/)
+
+<a href="https://www.reddit.com/r/3DSPorts/comments/1ysg7ap/it_runs_on_the_3dsas_for_how_well_it_performs/"><img src="docs/images/c99-rewrite-new3ds.png" alt="Early C99 engine prototype running on New Nintendo 3DS" width="360"></a>
 
 ## Current stage
 
@@ -13,8 +24,6 @@ contains the build pipeline, an early startup probe, and a bounded Vita3K
 test runner. Development experiments have reached game initialization,
 save serialization, localized string loading and a readable startup prompt. See
 [development status](docs/VITA-PORT-STATUS.md) for the tested boundaries.
-
-The original touchHLE-based runtime imposes too much load on the PS Vita for playable performance. I’m switching to a lower-overhead approach and estimate about one month of development.
 
 ### Latest visible Vita3K frame
 
